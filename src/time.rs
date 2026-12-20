@@ -153,12 +153,17 @@ impl DateTime {
 #[cfg(feature = "chrono")]
 impl From<Date> for chrono::NaiveDate {
     fn from(date: Date) -> Self {
+        // The fields come from a directory entry and can name a day that doesn't
+        // exist (month 0, February 31). From can't fail, so such a date reads as the
+        // FAT epoch instead of aborting.
         chrono::NaiveDate::from_ymd_opt(
             i32::from(date.year),
             u32::from(date.month),
             u32::from(date.day),
         )
-        .unwrap()
+        .unwrap_or_else(|| {
+            chrono::NaiveDate::from_ymd_opt(i32::from(MIN_YEAR), 1, 1).unwrap_or_default()
+        })
     }
 }
 
@@ -172,16 +177,17 @@ impl From<DateTime> for chrono::NaiveDateTime {
                 u32::from(date_time.time.sec),
                 u32::from(date_time.time.millis),
             )
-            .unwrap()
+            .unwrap_or_default()
     }
 }
 
 #[cfg(feature = "chrono")]
 impl From<chrono::NaiveDate> for Date {
     fn from(date: chrono::NaiveDate) -> Self {
-        #[allow(clippy::cast_sign_loss)]
-        let year = u16::try_from(date.year()).unwrap(); // safe unwrap unless year is below 0 or above u16::MAX
-        assert!((MIN_YEAR..=MAX_YEAR).contains(&year), "year out of range");
+        // A year outside what FAT can store clamps to the nearest end of the range.
+        let year = u16::try_from(date.year())
+            .unwrap_or(MIN_YEAR)
+            .clamp(MIN_YEAR, MAX_YEAR);
         Self {
             year,
             month: date.month() as u16, // safe cast: value in range [1, 12]

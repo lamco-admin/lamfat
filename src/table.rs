@@ -545,10 +545,11 @@ impl FatTrait for Fat32 {
             } else {
                 "end-of-chain"
             };
-            panic!(
+            error!(
                 "cluster number {} is a special value in FAT to indicate {}; it should never be set as free",
                 cluster, tmp
             );
+            return Err(Error::CorruptedFileSystem);
         };
         let raw_val = match value {
             FatValue::Free => 0,

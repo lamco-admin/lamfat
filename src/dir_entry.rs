@@ -2,7 +2,7 @@
 use alloc::string::String;
 #[cfg(not(feature = "unicode"))]
 use core::iter;
-use core::{char, convert::TryInto, fmt};
+use core::{char, fmt};
 
 use bitflags::bitflags;
 
@@ -404,8 +404,7 @@ impl DirEntryData {
             // divide the name into order and LFN name_0
             data.order = name[0];
             for (dst, src) in data.name_0.iter_mut().zip(name[1..].chunks_exact(2)) {
-                // unwrap cannot panic because src has exactly 2 values
-                *dst = u16::from_le_bytes(src.try_into().unwrap());
+                *dst = u16::from_le_bytes([src[0], src[1]]);
             }
 
             data.entry_type = rdr.read_u8()?;
