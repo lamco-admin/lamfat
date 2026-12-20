@@ -73,3 +73,44 @@ fn allocating_with_a_zero_free_cluster_hint_does_not_underflow() {
     let mut file = volume.root_dir().create_file("grown.bin").unwrap();
     file.write_all(&[0xA5; 10_000]).unwrap();
 }
+
+// A directory has no recorded size, so only its cluster chain ends it, and a
+// chain that points back at itself never does: Looking up a name that isn't
+// there read the directory forever. Found by fuzzing the write operations; the
+// same scan runs for any lookup, including LamBoot's.
+#[test]
+fn directory_whose_cluster_chain_loops_ends_with_an_error() {
+    const BYTES_PER_SECTOR: usize = 11;
+    const SECTORS_PER_CLUSTER: usize = 13;
+    const RESERVED_SECTORS: usize = 14;
+    const FATS: usize = 16;
+    const SECTORS_PER_FAT_32: usize = 36;
+    const ROOT_CLUSTER: usize = 44;
+    const DIRECTORY_ENTRY: usize = 32;
+    const DELETED: u8 = 0xE5;
+
+    let mut image = std::fs::read("resources/fat32.img").unwrap();
+    let u16_at = |image: &[u8], at: usize| usize::from(u16::from_le_bytes([image[at], image[at + 1]]));
+    let u32_at = |image: &[u8], at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as usize;
+    let bytes_per_sector = u16_at(&image, BYTES_PER_SECTOR);
+    let sectors_per_cluster = usize::from(image[SECTORS_PER_CLUSTER]);
+    let reserved = u16_at(&image, RESERVED_SECTORS);
+    let fats = usize::from(image[FATS]);
+    let sectors_per_fat = u32_at(&image, SECTORS_PER_FAT_32);
+    let root_cluster = u32_at(&image, ROOT_CLUSTER);
+
+    // Every entry of the root cluster is a deleted one, so a scan never meets the
+    // end-of-directory marker.
+    let first_data_sector = reserved + fats * sectors_per_fat;
+    let cluster_start = (first_data_sector + (root_cluster - 2) * sectors_per_cluster) * bytes_per_sector;
+    for entry in image[cluster_start..cluster_start + sectors_per_cluster * bytes_per_sector].chunks_mut(DIRECTORY_ENTRY) {
+        entry.fill(0);
+        entry[0] = DELETED;
+    }
+    // The chain: the root cluster's FAT entry names the root cluster.
+    let fat_entry = reserved * bytes_per_sector + root_cluster * 4;
+    image[fat_entry..fat_entry + 4].copy_from_slice(&(root_cluster as u32).to_le_bytes());
+
+    let volume = lamfat::FileSystem::new(Image::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    assert!(volume.root_dir().open_file("not-there.txt").is_err());
+}

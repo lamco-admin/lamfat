@@ -181,6 +181,18 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
         }
     }
 
+    /// A directory has no recorded size, so only its cluster chain bounds it, and a
+    /// chain that loops back on itself never ends. No FAT directory can hold more
+    /// than 65,536 entries of 32 bytes, so a stream with no size that has been
+    /// read or written past that is corrupt.
+    fn check_unsized_stream_is_bounded(&self) -> Result<(), Error<IO::Error>> {
+        const MAX_DIRECTORY_BYTES: u32 = 65_536 * 32;
+        if self.size().is_none() && self.offset > MAX_DIRECTORY_BYTES {
+            return Err(Error::CorruptedFileSystem);
+        }
+        Ok(())
+    }
+
     fn is_dir(&self) -> bool {
         match self.entry {
             Some(ref e) => e.inner().is_dir(),
@@ -257,6 +269,7 @@ impl<IO: ReadWriteSeek, TP, OCC> IoBase for File<'_, IO, TP, OCC> {
 impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
         trace!("File::read");
+        self.check_unsized_stream_is_bounded()?;
         let cluster_size = self.fs.cluster_size();
         let current_cluster_opt = if self.offset % cluster_size == 0 {
             // next cluster
@@ -321,6 +334,7 @@ where
 impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Write for File<'_, IO, TP, OCC> {
     fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
         trace!("File::write");
+        self.check_unsized_stream_is_bounded()?;
         let cluster_size = self.fs.cluster_size();
         let offset_in_cluster = self.offset % cluster_size;
         let bytes_left_in_cluster = (cluster_size - offset_in_cluster) as usize;
