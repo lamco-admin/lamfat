@@ -22,3 +22,9 @@ AGENTS.md
 **/research-checkpoints/
 
 # NOTE: Cargo.lock is intentionally committed (libraries ship it since Cargo 1.84).
+
+# fuzz harness outputs
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
+fuzz/logs

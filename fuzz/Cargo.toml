@@ -1,0 +1,34 @@
+[package]
+name = "lamfat-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+authors = [
+    "Greg Lamberson <greg@lamco.io>",
+    "Lamco Development LLC <office@lamco.io>",
+]
+license = "MIT"
+
+# Standalone workspace so cargo-fuzz's nightly + libfuzzer-sys stay out of the
+# lamfat package's stable build (same arrangement as lamlvm and lambutter).
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The features LamBoot builds lamfat with, plus std for the in-memory image.
+lamfat = { path = "..", default-features = false, features = ["std", "alloc", "lfn", "unicode"] }
+
+[[bin]]
+name = "fuzz_read_walk"
+path = "fuzz_targets/fuzz_read_walk.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_write_operations"
+path = "fuzz_targets/fuzz_write_operations.rs"
+test = false
+doc = false
