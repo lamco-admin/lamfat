@@ -509,7 +509,7 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
         let mut iter = self.cluster_iter(cluster);
         let num_free = iter.truncate()?;
         let mut fs_info = self.fs_info.borrow_mut();
-        fs_info.map_free_clusters(|n| n + num_free);
+        fs_info.map_free_clusters(|n| n.saturating_add(num_free));
         Ok(())
     }
 
@@ -517,7 +517,7 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
         let mut iter = self.cluster_iter(cluster);
         let num_free = iter.free()?;
         let mut fs_info = self.fs_info.borrow_mut();
-        fs_info.map_free_clusters(|n| n + num_free);
+        fs_info.map_free_clusters(|n| n.saturating_add(num_free));
         Ok(())
     }
 
@@ -544,8 +544,10 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
             write_zeros(&mut *disk, u64::from(self.cluster_size()))?;
         }
         let mut fs_info = self.fs_info.borrow_mut();
-        fs_info.set_next_free_cluster(cluster + 1);
-        fs_info.map_free_clusters(|n| n - 1);
+        fs_info.set_next_free_cluster(cluster.saturating_add(1));
+        // The free count in the FSInfo sector is a hint from the disk, not
+        // something the volume guarantees: It can say 0 while clusters are free.
+        fs_info.map_free_clusters(|n| n.saturating_sub(1));
         Ok(cluster)
     }
 

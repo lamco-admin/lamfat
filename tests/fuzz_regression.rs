@@ -52,3 +52,24 @@ fn boot_sector_geometry_that_overflows_32_bits_is_refused() {
     let options = FsOptions::new().update_accessed_date(false);
     assert!(lamfat::FileSystem::new(Image::from(Cursor::new(image)), options).is_err());
 }
+
+// The FSInfo sector's free-cluster count is a hint from the disk. Allocating
+// subtracted 1 from it unchecked, so a count of 0 on a volume that still has free
+// clusters underflowed the first time a file grew.
+#[test]
+fn allocating_with_a_zero_free_cluster_hint_does_not_underflow() {
+    use std::io::Write;
+
+    const FS_INFO_SECTOR: usize = 48;
+    const BYTES_PER_SECTOR: usize = 11;
+    const FREE_CLUSTER_COUNT: usize = 488;
+
+    let mut image = std::fs::read("resources/fat32.img").unwrap();
+    let bytes_per_sector = usize::from(u16::from_le_bytes([image[BYTES_PER_SECTOR], image[BYTES_PER_SECTOR + 1]]));
+    let fs_info = usize::from(u16::from_le_bytes([image[FS_INFO_SECTOR], image[FS_INFO_SECTOR + 1]])) * bytes_per_sector;
+    image[fs_info + FREE_CLUSTER_COUNT..fs_info + FREE_CLUSTER_COUNT + 4].copy_from_slice(&0u32.to_le_bytes());
+
+    let volume = lamfat::FileSystem::new(Image::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    let mut file = volume.root_dir().create_file("grown.bin").unwrap();
+    file.write_all(&[0xA5; 10_000]).unwrap();
+}
