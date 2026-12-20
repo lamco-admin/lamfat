@@ -259,8 +259,9 @@ impl FatTrait for Fat12 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        let fat_offset = cluster + (cluster / 2);
-        fat.seek(io::SeekFrom::Start(u64::from(fat_offset)))?;
+        // 64-bit: a cluster number from a directory entry can be anything in u32.
+        let fat_offset = u64::from(cluster) + u64::from(cluster / 2);
+        fat.seek(io::SeekFrom::Start(fat_offset))?;
         let packed_val = fat.read_u16_le()?;
         Ok(u32::from(match cluster & 1 {
             0 => packed_val & 0x0FFF,
@@ -304,10 +305,11 @@ impl FatTrait for Fat12 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        let fat_offset = cluster + (cluster / 2);
-        fat.seek(io::SeekFrom::Start(u64::from(fat_offset)))?;
+        // 64-bit: a cluster number from a directory entry can be anything in u32.
+        let fat_offset = u64::from(cluster) + u64::from(cluster / 2);
+        fat.seek(io::SeekFrom::Start(fat_offset))?;
         let old_packed = fat.read_u16_le()?;
-        fat.seek(io::SeekFrom::Start(u64::from(fat_offset)))?;
+        fat.seek(io::SeekFrom::Start(fat_offset))?;
         let new_packed = match cluster & 1 {
             0 => (old_packed & 0xF000) | raw_val as u16,
             _ => (old_packed & 0x000F) | ((raw_val as u16) << 4),
@@ -323,8 +325,9 @@ impl FatTrait for Fat12 {
         Error<E>: From<S::Error>,
     {
         let mut cluster = start_cluster;
-        let fat_offset = cluster + (cluster / 2);
-        fat.seek(io::SeekFrom::Start(u64::from(fat_offset)))?;
+        // 64-bit: a cluster number from a directory entry can be anything in u32.
+        let fat_offset = u64::from(cluster) + u64::from(cluster / 2);
+        fat.seek(io::SeekFrom::Start(fat_offset))?;
         let mut packed_val = fat.read_u16_le()?;
         loop {
             let val = match cluster & 1 {
@@ -355,7 +358,7 @@ impl FatTrait for Fat12 {
     {
         let mut count = 0;
         let mut cluster = RESERVED_FAT_ENTRIES;
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 3 / 2)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 3 / 2))?;
         let mut prev_packed_val = 0_u16;
         while cluster < end_cluster {
             let res = match cluster & 1 {
@@ -387,7 +390,7 @@ impl FatTrait for Fat16 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 2)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 2))?;
         Ok(u32::from(fat.read_u16_le()?))
     }
 
@@ -412,7 +415,7 @@ impl FatTrait for Fat16 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 2)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 2))?;
         fat.write_u16_le(raw_value as u16)?;
         Ok(())
     }
@@ -439,7 +442,7 @@ impl FatTrait for Fat16 {
         Error<E>: From<S::Error>,
     {
         let mut cluster = start_cluster;
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 2)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 2))?;
         while cluster < end_cluster {
             let val = fat.read_u16_le()?;
             if val == 0 {
@@ -458,7 +461,7 @@ impl FatTrait for Fat16 {
     {
         let mut count = 0;
         let mut cluster = RESERVED_FAT_ENTRIES;
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 2)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 2))?;
         while cluster < end_cluster {
             let val = fat.read_u16_le()?;
             if val == 0 {
@@ -477,7 +480,7 @@ impl FatTrait for Fat32 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 4)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 4))?;
         Ok(fat.read_u32_le()?)
     }
 
@@ -523,7 +526,7 @@ impl FatTrait for Fat32 {
         E: IoError,
         Error<E>: From<S::Error>,
     {
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 4)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 4))?;
         fat.write_u32_le(raw_value)?;
         Ok(())
     }
@@ -568,7 +571,7 @@ impl FatTrait for Fat32 {
         Error<E>: From<S::Error>,
     {
         let mut cluster = start_cluster;
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 4)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 4))?;
         while cluster < end_cluster {
             let val = fat.read_u32_le()? & 0x0FFF_FFFF;
             if val == 0 {
@@ -587,7 +590,7 @@ impl FatTrait for Fat32 {
     {
         let mut count = 0;
         let mut cluster = RESERVED_FAT_ENTRIES;
-        fat.seek(io::SeekFrom::Start(u64::from(cluster * 4)))?;
+        fat.seek(io::SeekFrom::Start(u64::from(cluster) * 4))?;
         while cluster < end_cluster {
             let val = fat.read_u32_le()? & 0x0FFF_FFFF;
             if val == 0 {
