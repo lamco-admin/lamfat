@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A file whose name starts with a multi-byte character (`é.txt`, `日本語.txt`)
+  or is empty aborted `create_file`: Short-name generation sliced the name at
+  byte index 1. It now skips the first character by its length.
+- A directory entry or FAT link naming a cluster below 2 (or past the last
+  cluster) underflowed the cluster-to-offset calculation. `offset_from_cluster`
+  now checks the range and reports `Error::CorruptedFileSystem`.
+- Every production `unwrap` and `panic!` is gone. `File::truncate` on the root
+  directory returns `Error::InvalidInput` instead of panicking; writing into a
+  cluster chain that has no cluster, and freeing a reserved cluster number,
+  return `Error::CorruptedFileSystem`; the `chrono` conversions clamp a date the
+  disk can't represent instead of aborting.
+
+### Added
+
+- `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
+  write, truncate, rename and remove, and CI that runs them weekly and denies
+  `unwrap`, `expect`, `panic!`, `todo!` and `unreachable!` in library code.
+
 ## [0.4.3] - 2026-10-15
 
 ### Fixed

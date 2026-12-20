@@ -41,6 +41,7 @@
 //! ```
 
 #![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Disable warnings to not clutter code with cfg too much
 #![cfg_attr(
