@@ -464,19 +464,23 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
         self.bpb.bytes_from_sectors(sector)
     }
 
-    fn sector_from_cluster(&self, cluster: u32) -> u32 {
-        self.first_data_sector
-            + self
-                .bpb
-                .sectors_from_clusters(cluster - RESERVED_FAT_ENTRIES)
-    }
-
     pub fn cluster_size(&self) -> u32 {
         self.bpb.cluster_size()
     }
 
-    pub(crate) fn offset_from_cluster(&self, cluster: u32) -> u64 {
-        self.offset_from_sector(self.sector_from_cluster(cluster))
+    /// Byte offset of a data cluster. Cluster numbers come from the disk (a
+    /// directory entry's first cluster, a link in a FAT chain), so one outside the
+    /// data area is corruption: Below 2 the subtraction underflows, and above the
+    /// last cluster the offset is past the end of the volume.
+    pub(crate) fn offset_from_cluster(&self, cluster: u32) -> Result<u64, Error<IO::Error>> {
+        let index = cluster
+            .checked_sub(RESERVED_FAT_ENTRIES)
+            .filter(|&index| index < self.total_clusters)
+            .ok_or(Error::CorruptedFileSystem)?;
+        // index < total_clusters, which was derived from the sectors that remain
+        // after first_data_sector, so the sum stays inside u32.
+        let sector = self.first_data_sector + self.bpb.sectors_from_clusters(index);
+        Ok(self.offset_from_sector(sector))
     }
 
     pub(crate) fn bytes_from_clusters(&self, clusters: u32) -> u64 {
@@ -536,7 +540,7 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
         };
         if zero {
             let mut disk = self.disk.borrow_mut();
-            disk.seek(SeekFrom::Start(self.offset_from_cluster(cluster)))?;
+            disk.seek(SeekFrom::Start(self.offset_from_cluster(cluster)?))?;
             write_zeros(&mut *disk, u64::from(self.cluster_size()))?;
         }
         let mut fs_info = self.fs_info.borrow_mut();

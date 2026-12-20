@@ -57,10 +57,8 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
     /// # Errors
     ///
     /// `Error::Io` will be returned if the underlying storage object returned an I/O error.
-    ///
-    /// # Panics
-    ///
-    /// Will panic if this is the root directory.
+    /// `Error::InvalidInput` will be returned if this is the root directory, which has no
+    /// directory entry to hold a size.
     pub fn truncate(&mut self) -> Result<(), Error<IO::Error>> {
         trace!("File::truncate");
         if let Some(ref mut e) = self.entry {
@@ -69,8 +67,8 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
                 e.set_first_cluster(None, self.fs.fat_type());
             }
         } else {
-            // Note: we cannot handle this case because there is no size field
-            panic!("Trying to truncate a file without an entry");
+            // There is no size field to update
+            return Err(Error::InvalidInput);
         }
         if let Some(current_cluster) = self.current_cluster {
             // current cluster is none only if offset is 0
@@ -108,7 +106,7 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
                         let size = cluster_size.min(bytes_left);
                         bytes_left -= size;
                         Ok(Extent {
-                            offset: fs.offset_from_cluster(cluster),
+                            offset: fs.offset_from_cluster(cluster)?,
                             size,
                         })
                     }
@@ -133,7 +131,9 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
                 } else {
                     offset_mod_cluster_size
                 };
-                let offset_in_fs = self.fs.offset_from_cluster(n) + u64::from(offset_in_cluster);
+                // None for a cluster outside the volume, same as for no cluster.
+                let offset_in_fs =
+                    self.fs.offset_from_cluster(n).ok()? + u64::from(offset_in_cluster);
                 Some(offset_in_fs)
             }
             None => None,
@@ -286,7 +286,7 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
         }
         trace!("read {} bytes in cluster {}", read_size, current_cluster);
         let offset_in_fs =
-            self.fs.offset_from_cluster(current_cluster) + u64::from(offset_in_cluster);
+            self.fs.offset_from_cluster(current_cluster)? + u64::from(offset_in_cluster);
         let read_bytes = {
             let mut disk = self.fs.disk.borrow_mut();
             disk.seek(SeekFrom::Start(offset_in_fs))?;
@@ -364,12 +364,14 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Write for File<'_, IO, TP, OCC> {
             // self.current_cluster should be a valid cluster
             match self.current_cluster {
                 Some(n) => n,
-                None => panic!("Offset inside cluster but no cluster allocated"),
+                // The offset is inside a cluster but the chain has none: the size and
+                // the chain disagree.
+                None => return Err(Error::CorruptedFileSystem),
             }
         };
         trace!("write {} bytes in cluster {}", write_size, current_cluster);
         let offset_in_fs =
-            self.fs.offset_from_cluster(current_cluster) + u64::from(offset_in_cluster);
+            self.fs.offset_from_cluster(current_cluster)? + u64::from(offset_in_cluster);
         let written_bytes = {
             let mut disk = self.fs.disk.borrow_mut();
             disk.seek(SeekFrom::Start(offset_in_fs))?;

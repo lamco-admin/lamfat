@@ -595,14 +595,16 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         raw_entry.serialize(&mut stream)?;
         // Get position directory stream after entries were written
         let end_pos = stream.seek(io::SeekFrom::Current(0))?;
-        // Get current absolute position on the storage
-        // Unwrapping is safe because abs_pos() returns None only if stream is at position 0. This is not
-        // the case because an entry was just written
+        // Get current absolute position on the storage. It is None at position 0 and
+        // for a cluster outside the volume; an entry was just written, so only the
+        // latter is possible, and it means the chain is corrupt.
         // Note: if current position is on the cluster boundary then a position in the cluster containing the entry is
         // returned
-        let end_abs_pos = stream.abs_pos().unwrap();
+        let end_abs_pos = stream.abs_pos().ok_or(Error::CorruptedFileSystem)?;
         // Calculate SFN entry start position on the storage
-        let start_abs_pos = end_abs_pos - u64::from(DIR_ENTRY_SIZE);
+        let start_abs_pos = end_abs_pos
+            .checked_sub(u64::from(DIR_ENTRY_SIZE))
+            .ok_or(Error::CorruptedFileSystem)?;
         // return new logical entry descriptor
         let short_name = ShortName::new(raw_entry.name());
         Ok(DirEntry {
@@ -685,14 +687,16 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC> DirIter<'a, IO, TP, OCC> {
             }
             match raw_entry {
                 DirEntryData::File(data) => {
-                    // Get current absolute position on the storage
-                    // Unwrapping is safe because abs_pos() returns None only if stream is at position 0. This is not
-                    // the case because an entry was just read
+                    // Get current absolute position on the storage. It is None at position 0 and
+                    // for a cluster outside the volume; an entry was just read, so only the
+                    // latter is possible, and it means the chain is corrupt.
                     // Note: if current position is on the cluster boundary then a position in the cluster containing the entry is
                     // returned
-                    let end_abs_pos = self.stream.abs_pos().unwrap();
+                    let end_abs_pos = self.stream.abs_pos().ok_or(Error::CorruptedFileSystem)?;
                     // Calculate SFN entry start position on the storage
-                    let abs_pos = end_abs_pos - u64::from(DIR_ENTRY_SIZE);
+                    let abs_pos = end_abs_pos
+                        .checked_sub(u64::from(DIR_ENTRY_SIZE))
+                        .ok_or(Error::CorruptedFileSystem)?;
                     // Check if LFN checksum is valid
                     lfn_builder.validate_chksum(data.name());
                     // Return directory entry
@@ -1106,7 +1110,12 @@ impl ShortNameGenerator {
         let mut short_name = [SFN_PADDING; SFN_SIZE];
         // find extension after last dot
         // Note: short file name cannot start with the extension
-        let dot_index_opt = name[1..].rfind('.').map(|index| index + 1);
+        // The first character is skipped by its length, not by one byte: A byte
+        // index inside a multi-byte character aborts, and a name can be empty.
+        let first_char_len = name.chars().next().map_or(0, char::len_utf8);
+        let dot_index_opt = name[first_char_len..]
+            .rfind('.')
+            .map(|index| index + first_char_len);
         // copy basename (part of filename before a dot)
         let basename_src = dot_index_opt.map_or(name, |dot_index| &name[..dot_index]);
         let (basename_len, basename_fits, basename_lossy) =
@@ -1275,23 +1284,15 @@ impl ShortNameGenerator {
             prefix_len
         };
         buf[prefix_len] = b'~';
-        buf[prefix_len + 1] = char::from_digit(num, 10).unwrap() as u8; // SAFE: num is in range [1, 9]
+        buf[prefix_len + 1] = b'0' + (num % 10) as u8; // num is in range [1, 9]
         buf[8..].copy_from_slice(&self.short_name[8..]);
         buf
     }
 
     fn u16_to_hex(x: u16) -> [u8; 4] {
-        // Unwrapping below is safe because each line takes 4 bits of `x` and shifts them to the right so they form
-        // a number in range [0, 15]
-        let x_u32 = u32::from(x);
-        let mut hex_bytes = [
-            char::from_digit((x_u32 >> 12) & 0xF, 16).unwrap() as u8,
-            char::from_digit((x_u32 >> 8) & 0xF, 16).unwrap() as u8,
-            char::from_digit((x_u32 >> 4) & 0xF, 16).unwrap() as u8,
-            char::from_digit(x_u32 & 0xF, 16).unwrap() as u8,
-        ];
-        hex_bytes.make_ascii_uppercase();
-        hex_bytes
+        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+        let nibble = |shift: u32| DIGITS[usize::from((x >> shift) & 0xF)];
+        [nibble(12), nibble(8), nibble(4), nibble(0)]
     }
 }
 
