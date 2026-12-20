@@ -475,3 +475,37 @@ fn test_multiple_files_in_directory_fat16() {
 fn test_multiple_files_in_directory_fat32() {
     call_with_fs(test_multiple_files_in_directory, FAT32_IMG, 8)
 }
+
+// Found by fuzzing: short-name generation sliced the name at byte index 1, which
+// aborts when the first character is multi-byte.
+fn test_create_file_with_multibyte_first_character(fs: FileSystem) {
+    let root_dir = fs.root_dir();
+    for name in ["é.txt", "日本語.txt"] {
+        let mut file = root_dir.create_file(name).expect("create file");
+        file.write_all(TEST_STR.as_bytes()).unwrap();
+        file.flush().unwrap();
+        let mut file = root_dir.open_file(name).expect("open file");
+        let mut buf = Vec::new();
+        file.read_to_end(&mut buf).unwrap();
+        assert_eq!(str::from_utf8(&buf).unwrap(), TEST_STR);
+    }
+    // Refused with an error, not a panic: An empty name, and a character outside
+    // the Basic Multilingual Plane, which long names (UCS-2) can't hold.
+    assert!(root_dir.create_file("").is_err());
+    assert!(root_dir.create_file("\u{1F600}.bin").is_err());
+}
+
+#[test]
+fn test_create_file_with_multibyte_first_character_fat12() {
+    call_with_fs(test_create_file_with_multibyte_first_character, FAT12_IMG, 91)
+}
+
+#[test]
+fn test_create_file_with_multibyte_first_character_fat16() {
+    call_with_fs(test_create_file_with_multibyte_first_character, FAT16_IMG, 92)
+}
+
+#[test]
+fn test_create_file_with_multibyte_first_character_fat32() {
+    call_with_fs(test_create_file_with_multibyte_first_character, FAT32_IMG, 93)
+}
