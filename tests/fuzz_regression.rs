@@ -36,3 +36,19 @@ fn directory_entry_pointing_below_the_first_data_cluster() {
         read_everything(volume.root_dir(), &mut 512);
     }
 }
+
+// A boot sector whose FAT count times its sectors-per-FAT doesn't fit in 32 bits.
+// The geometry check multiplied them unchecked before validating anything.
+#[test]
+fn boot_sector_geometry_that_overflows_32_bits_is_refused() {
+    const FATS: usize = 16;
+    const SECTORS_PER_FAT_32: usize = 36;
+
+    let mut image = std::fs::read("resources/fat32.img").unwrap();
+    image.truncate(1 << 20);
+    image[FATS] = 255;
+    image[SECTORS_PER_FAT_32..SECTORS_PER_FAT_32 + 4].copy_from_slice(&0x1000_0000u32.to_le_bytes());
+
+    let options = FsOptions::new().update_accessed_date(false);
+    assert!(lamfat::FileSystem::new(Image::from(Cursor::new(image)), options).is_err());
+}

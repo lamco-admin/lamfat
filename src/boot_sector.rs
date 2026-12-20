@@ -257,7 +257,10 @@ impl BiosParameterBlock {
             return Err(Error::CorruptedFileSystem);
         }
         let total_sectors = self.total_sectors();
-        let first_data_sector = self.first_data_sector();
+        let Some(first_data_sector) = self.checked_first_data_sector() else {
+            error!("Invalid BPB: the reserved, FAT and root directory sectors don't fit in 32 bits");
+            return Err(Error::CorruptedFileSystem);
+        };
         if total_sectors <= first_data_sector {
             error!(
                 "Invalid total_sectors value in BPB: expected value > {} but got {}",
@@ -294,10 +297,14 @@ impl BiosParameterBlock {
         }
 
         let bits_per_fat_entry = fat_type.bits_per_fat_entry();
-        let total_fat_entries =
-            self.sectors_per_fat() * u32::from(self.bytes_per_sector) * 8 / bits_per_fat_entry;
-        let usable_fat_entries = total_fat_entries - RESERVED_FAT_ENTRIES;
-        if usable_fat_entries < total_clusters {
+        // 64-bit: sectors_per_fat is a 32-bit field from the disk, and times the
+        // sector size and 8 it needs more than 32 bits.
+        let total_fat_entries = u64::from(self.sectors_per_fat())
+            * u64::from(self.bytes_per_sector)
+            * 8
+            / u64::from(bits_per_fat_entry);
+        let usable_fat_entries = total_fat_entries.saturating_sub(u64::from(RESERVED_FAT_ENTRIES));
+        if usable_fat_entries < u64::from(total_clusters) {
             warn!(
                 "FAT is too small (allows allocation of {} clusters) compared to the total number of clusters ({})",
                 usable_fat_entries, total_clusters
@@ -378,6 +385,16 @@ impl BiosParameterBlock {
         u32::from(self.fats) * self.sectors_per_fat()
     }
 
+    /// `first_data_sector` for a boot sector that hasn't been validated yet: Its
+    /// fields are all from the disk, and the product and the sum can exceed u32.
+    fn checked_first_data_sector(&self) -> Option<u32> {
+        let fat_sectors = u32::from(self.fats).checked_mul(self.sectors_per_fat())?;
+        self.reserved_sectors()
+            .checked_add(fat_sectors)?
+            .checked_add(self.root_dir_sectors())
+    }
+
+    /// Only for a boot sector that has passed `validate`, which proves the sum fits.
     pub(crate) fn first_data_sector(&self) -> u32 {
         let root_dir_sectors = self.root_dir_sectors();
         let fat_sectors = self.sectors_per_all_fats();
