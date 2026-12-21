@@ -141,6 +141,30 @@ where
     E: IoError,
     Error<E>: From<S::Error>,
 {
+    let new_cluster = claim_cluster(fat, fat_type, prev_cluster, hint, total_clusters)?;
+    if let Some(n) = prev_cluster {
+        link_cluster(fat, fat_type, n, new_cluster)?;
+    }
+    trace!("allocated cluster {}", new_cluster);
+    Ok(new_cluster)
+}
+
+/// Marks a free cluster as the end of a chain without linking it to `prev_cluster`.
+/// `prev_cluster` is only checked: When it's the cluster the search lands on, the
+/// FAT calls the last cluster of a live chain free, and linking it to itself would
+/// turn the file's bytes into the appended data.
+pub(crate) fn claim_cluster<S, E>(
+    fat: &mut S,
+    fat_type: FatType,
+    prev_cluster: Option<u32>,
+    hint: Option<u32>,
+    total_clusters: u32,
+) -> Result<u32, Error<E>>
+where
+    S: Read + Write + Seek,
+    E: IoError,
+    Error<E>: From<S::Error>,
+{
     let end_cluster = total_clusters + RESERVED_FAT_ENTRIES;
     let start_cluster = match hint {
         Some(n) if n < end_cluster => n,
@@ -153,12 +177,26 @@ where
         }
         Err(e) => return Err(e),
     };
-    write_fat(fat, fat_type, new_cluster, FatValue::EndOfChain)?;
-    if let Some(n) = prev_cluster {
-        write_fat(fat, fat_type, n, FatValue::Data(new_cluster))?;
+    if prev_cluster == Some(new_cluster) {
+        error!("cluster {} is in a chain but marked free", new_cluster);
+        return Err(Error::CorruptedFileSystem);
     }
-    trace!("allocated cluster {}", new_cluster);
+    write_fat(fat, fat_type, new_cluster, FatValue::EndOfChain)?;
     Ok(new_cluster)
+}
+
+pub(crate) fn link_cluster<S, E>(
+    fat: &mut S,
+    fat_type: FatType,
+    prev_cluster: u32,
+    new_cluster: u32,
+) -> Result<(), Error<E>>
+where
+    S: Read + Write + Seek,
+    E: IoError,
+    Error<E>: From<S::Error>,
+{
+    write_fat(fat, fat_type, prev_cluster, FatValue::Data(new_cluster))
 }
 
 pub(crate) fn read_fat_flags<S, E>(

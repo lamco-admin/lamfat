@@ -119,6 +119,17 @@ impl Fat32Layout {
         panic!("no entry {short_name:?}");
     }
 
+    pub fn fat_entry(&self, image: &[u8], cluster: u32) -> u32 {
+        let at = self.reserved_sectors * self.bytes_per_sector + cluster as usize * 4;
+        u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) & 0x0FFF_FFFF
+    }
+
+    /// With no hint the allocator scans from the start of the FAT.
+    pub fn forget_next_free_hint(&self, image: &mut [u8]) {
+        let at = self.fs_info_sector * self.bytes_per_sector + 492;
+        image[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    }
+
     pub fn first_cluster_of(&self, image: &[u8], dir_cluster: u32, short_name: &[u8; 11]) -> u32 {
         let start = self.cluster_start(dir_cluster);
         for entry in image[start..start + self.cluster_bytes].chunks(ENTRY) {

@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sub/.` freed `sub`'s cluster while its parent still listed it. Walking a path
   through `.` and `..` is unchanged.
 
+- Appending to a file whose last cluster the FAT marks free returns
+  `Error::CorruptedFileSystem`. The allocator found that same cluster, linked it
+  to itself and returned `Ok`, so every byte of the file read as the appended
+  data.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
