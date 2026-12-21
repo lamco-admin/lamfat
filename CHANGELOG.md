@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the 16-bit sector count (`mkfs.vfat` does under 32 MiB) mounts too, as long
   as it agrees with the 32-bit one.
 
+- A subdirectory entry whose first cluster is 0 is no longer taken for the root
+  directory. Only `..` names the root that way. Opening such an entry gives a
+  directory whose every read and write fails with `Error::CorruptedFileSystem`;
+  before, `remove("evil/precious.conf")` removed a file from the root.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

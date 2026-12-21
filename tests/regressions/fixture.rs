@@ -101,6 +101,24 @@ impl Fat32Layout {
         image[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     }
 
+    /// Points the root directory entry named `short_name` at `cluster`.
+    pub fn set_first_cluster_of_root_entry(
+        &self,
+        image: &mut [u8],
+        short_name: &[u8; 11],
+        cluster: u32,
+    ) {
+        let start = self.cluster_start(self.root_cluster);
+        for entry in image[start..start + self.cluster_bytes].chunks_mut(ENTRY) {
+            if &entry[..11] == short_name {
+                entry[20..22].copy_from_slice(&((cluster >> 16) as u16).to_le_bytes());
+                entry[26..28].copy_from_slice(&(cluster as u16).to_le_bytes());
+                return;
+            }
+        }
+        panic!("no entry {short_name:?}");
+    }
+
     pub fn first_cluster_of(&self, image: &[u8], dir_cluster: u32, short_name: &[u8; 11]) -> u32 {
         let start = self.cluster_start(dir_cluster);
         for entry in image[start..start + self.cluster_bytes].chunks(ENTRY) {

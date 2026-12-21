@@ -655,7 +655,14 @@ impl<'a, IO: ReadWriteSeek, TP, OCC: OemCpConverter> DirEntry<'a, IO, TP, OCC> {
                 let file = File::new(Some(n), Some(self.editor()), self.fs);
                 Dir::new(DirRawStream::File(file), self.fs)
             }
-            None => self.fs.root_dir(),
+            // Cluster 0 names the root for `..` only. Anywhere else it's a bad field,
+            // and cluster 0 is outside the data area, so a stream on it fails every
+            // read and write with `CorruptedFileSystem` instead of acting on the root.
+            None if self.short_name.as_bytes() == b".." => self.fs.root_dir(),
+            None => {
+                let file = File::new(Some(0), Some(self.editor()), self.fs);
+                Dir::new(DirRawStream::File(file), self.fs)
+            }
         }
     }
 
