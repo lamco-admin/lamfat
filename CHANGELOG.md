@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to itself and returned `Ok`, so every byte of the file read as the appended
   data.
 
+- `rename` refuses to move a directory into itself or into anything below it,
+  returning `Error::InvalidInput` before changing the volume. It returned `Ok`
+  and left no entry that names the directory, so `fsck.vfat` reclaimed the
+  whole subtree.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

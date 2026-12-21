@@ -490,6 +490,9 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
             // destionation file does not exist, short name has been generated
             DirEntryOrShortName::ShortName(short_name) => short_name,
         };
+        if e.is_dir() {
+            dst_dir.refuse_inside(&e)?;
+        }
         // free long and short name entries
         let mut stream = self.stream.clone();
         stream.seek(SeekFrom::Start(e.offset_range.0))?;
@@ -505,6 +508,30 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         let sfn_entry = e.data.renamed(short_name);
         dst_dir.write_entry(dst_name, sfn_entry)?;
         Ok(())
+    }
+
+    /// Fails with `InvalidInput` when `self` is `moved` or lies below it, found by
+    /// following `..` up to the root. Moving a directory there leaves nothing
+    /// that names it: The entry is gone from its parent, and the new one is only
+    /// reachable through the directory itself.
+    fn refuse_inside(&self, moved: &DirEntry<'a, IO, TP, OCC>) -> Result<(), Error<IO::Error>> {
+        let mut current = self.clone();
+        // A chain of `..` entries longer than the number of clusters loops.
+        for _ in 0..=self.fs.data_cluster_count() {
+            if current.stream.is_root_dir() {
+                return Ok(());
+            }
+            if current.stream.first_cluster() == moved.first_cluster() {
+                error!("Can't move a directory into itself");
+                return Err(Error::InvalidInput);
+            }
+            current = match current.find_entry("..", Some(true), None) {
+                Ok(parent) => parent.to_dir(),
+                Err(Error::NotFound) => return Err(Error::CorruptedFileSystem),
+                Err(err) => return Err(err),
+            };
+        }
+        Err(Error::CorruptedFileSystem)
     }
 
     fn find_free_entries(
