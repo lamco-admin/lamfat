@@ -911,7 +911,7 @@ pub(crate) fn format_boot_sector<E: IoError>(
     Ok((boot, fat_type))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", feature = "alloc"))]
 mod tests {
     use super::*;
 

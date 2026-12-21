@@ -279,7 +279,7 @@ pub type DefaultTimeProvider = ChronoTimeProvider;
 #[cfg(not(feature = "chrono"))]
 pub type DefaultTimeProvider = NullTimeProvider;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", feature = "alloc"))]
 mod tests {
     #[cfg(feature = "chrono")]
     use super::DateTime;

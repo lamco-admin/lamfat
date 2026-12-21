@@ -704,7 +704,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", feature = "alloc"))]
 mod tests {
     use std::io::Cursor;
 

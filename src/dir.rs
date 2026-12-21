@@ -1442,7 +1442,7 @@ impl ShortNameGenerator {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", feature = "alloc"))]
 mod tests {
     use super::*;
 

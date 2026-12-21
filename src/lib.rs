@@ -15,6 +15,9 @@
 //! ```no_run
 //! use std::io::prelude::*;
 //!
+//! # #[cfg(not(all(feature = "std", feature = "alloc")))]
+//! # fn main() {}
+//! # #[cfg(all(feature = "std", feature = "alloc"))]
 //! fn main() -> std::io::Result<()> {
 //!     # std::fs::copy("resources/fat16.img", "tmp/fat.img")?;
 //!     // Initialize a filesystem object

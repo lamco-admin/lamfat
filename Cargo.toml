@@ -61,8 +61,40 @@ tempfile = "3.24.0"
 
 # The `ls` example prints timestamps, so it needs the (non-default) chrono feature.
 [[test]]
+name = "format"
+required-features = ["std", "alloc", "lfn"]
+
+[[test]]
+name = "fsck"
+required-features = ["std", "alloc", "lfn"]
+
+[[test]]
+name = "fuzz_regression"
+required-features = ["std", "alloc", "lfn"]
+
+[[test]]
+name = "read"
+required-features = ["std", "alloc", "lfn"]
+
+[[test]]
+name = "write"
+required-features = ["std", "alloc", "lfn"]
+
+[[test]]
 name = "regressions"
 required-features = ["std", "alloc", "lfn"]
+
+[[example]]
+name = "cat"
+required-features = ["std", "alloc"]
+
+[[example]]
+name = "write"
+required-features = ["std", "alloc"]
+
+[[example]]
+name = "mkfatfs"
+required-features = ["std", "alloc"]
 
 [[example]]
 name = "ls"

@@ -750,7 +750,7 @@ impl<IO: ReadWriteSeek, TP, OCC> fmt::Debug for DirEntry<'_, IO, TP, OCC> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", feature = "alloc"))]
 mod tests {
     use super::*;
     use crate::fs::LossyOemCpConverter;
