@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   area, inside the data area, where it overwrote files; with a large FAT size
   the offset also overflowed.
 
+- A FAT32 volume with fewer than 65,525 clusters mounts. The type is the BPB
+  layout when that says FAT32 (`sectors_per_fat_16` is 0) and the cluster count
+  otherwise, which is how Linux, mtools and `fsck.vfat` read what `mkfs.vfat -F 32`
+  writes on a small partition or with big clusters. The reverse, a FAT12/16
+  layout with a FAT32 cluster count, is still refused. A FAT32 volume that fills
+  in the 16-bit sector count (`mkfs.vfat` does under 32 MiB) mounts too, as long
+  as it agrees with the 32-bit one.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

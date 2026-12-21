@@ -4,3 +4,4 @@
 mod active_fat;
 mod directory_limit;
 mod fixture;
+mod small_fat32;

@@ -249,11 +249,12 @@ impl BiosParameterBlock {
     fn validate_total_sectors<E: IoError>(&self) -> Result<(), Error<E>> {
         let is_fat32 = self.is_fat32();
         if is_fat32 && self.total_sectors_16 != 0 {
-            error!(
-                "Invalid total_sectors_16 value in FAT32 BPB: expected 0 but got {}",
+            // The specification says zero, but mkfs.vfat fills this field in for a
+            // FAT32 volume under 32 MiB, and the conflict check below keeps it honest.
+            warn!(
+                "fs compatibility: total_sectors_16 in a FAT32 BPB should be 0 but is {}",
                 self.total_sectors_16
             );
-            return Err(Error::CorruptedFileSystem);
         }
         if self.total_sectors_16 == 0 && self.total_sectors_32 == 0 {
             error!("Invalid BPB: total_sectors_16 or total_sectors_32 should be non-zero");
@@ -268,7 +269,9 @@ impl BiosParameterBlock {
         }
         let total_sectors = self.total_sectors();
         let Some(first_data_sector) = self.checked_first_data_sector() else {
-            error!("Invalid BPB: the reserved, FAT and root directory sectors don't fit in 32 bits");
+            error!(
+                "Invalid BPB: the reserved, FAT and root directory sectors don't fit in 32 bits"
+            );
             return Err(Error::CorruptedFileSystem);
         };
         if total_sectors <= first_data_sector {
@@ -294,11 +297,15 @@ impl BiosParameterBlock {
     }
 
     fn validate_total_clusters<E: IoError>(&self) -> Result<(), Error<E>> {
-        let is_fat32 = self.is_fat32();
         let total_clusters = self.total_clusters();
-        let fat_type = FatType::from_clusters(total_clusters);
-        if is_fat32 != (fat_type == FatType::Fat32) {
-            error!("Invalid BPB: result of FAT32 determination from total number of clusters and sectors_per_fat_16 field differs");
+        let fat_type = self.fat_type();
+        // A FAT12/16 layout can't address this many clusters. The reverse, a FAT32
+        // layout with few clusters, is accepted: See `fat_type`.
+        if !self.is_fat32() && FatType::from_clusters(total_clusters) == FatType::Fat32 {
+            error!(
+                "Invalid BPB: a FAT12/16 layout (sectors_per_fat_16 is non-zero) with {} clusters",
+                total_clusters
+            );
             return Err(Error::CorruptedFileSystem);
         }
         if fat_type == FatType::Fat32 && total_clusters > 0x0FFF_FFFF {
@@ -309,10 +316,9 @@ impl BiosParameterBlock {
         let bits_per_fat_entry = fat_type.bits_per_fat_entry();
         // 64-bit: sectors_per_fat is a 32-bit field from the disk, and times the
         // sector size and 8 it needs more than 32 bits.
-        let total_fat_entries = u64::from(self.sectors_per_fat())
-            * u64::from(self.bytes_per_sector)
-            * 8
-            / u64::from(bits_per_fat_entry);
+        let total_fat_entries =
+            u64::from(self.sectors_per_fat()) * u64::from(self.bytes_per_sector) * 8
+                / u64::from(bits_per_fat_entry);
         let usable_fat_entries = total_fat_entries.saturating_sub(u64::from(RESERVED_FAT_ENTRIES));
         if usable_fat_entries < u64::from(total_clusters) {
             warn!(
@@ -357,6 +363,18 @@ impl BiosParameterBlock {
 
     pub(crate) fn status_flags(&self) -> FsStatusFlags {
         FsStatusFlags::decode(self.reserved_1)
+    }
+
+    /// The type is the BPB layout when that says FAT32, and the cluster count
+    /// otherwise. The Microsoft specification derives it from the count alone,
+    /// but mkfs.vfat writes FAT32 volumes with fewer than 65,525 clusters (it
+    /// warns), and Linux, mtools and fsck.vfat read them by their layout.
+    pub(crate) fn fat_type(&self) -> FatType {
+        if self.is_fat32() {
+            FatType::Fat32
+        } else {
+            FatType::from_clusters(self.total_clusters())
+        }
     }
 
     pub(crate) fn is_fat32(&self) -> bool {
