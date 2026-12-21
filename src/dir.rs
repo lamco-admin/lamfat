@@ -98,6 +98,18 @@ impl<IO: ReadWriteSeek, TP, OCC> Seek for DirRawStream<'_, IO, TP, OCC> {
     }
 }
 
+/// `.` and `..` are the entries a directory carries for itself and its parent. A
+/// caller can walk through them but not create, remove or rename them: Creating
+/// one stores a mangled short name, and removing `.` frees a directory its
+/// parent still lists.
+fn refuse_dot_name<E: IoError>(name: &str) -> Result<(), Error<E>> {
+    if name == "." || name == ".." {
+        error!("Reserved name {}", name);
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
 fn split_path(path: &str) -> (&str, Option<&str>) {
     let trimmed_path = path.trim_matches('/');
     trimmed_path.find('/').map_or((trimmed_path, None), |n| {
@@ -188,8 +200,9 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
             // find matching entry
             let r = self.find_entry(name, is_dir, Some(&mut short_name_gen));
             match r {
-                // file not found - continue with short name generation
-                Err(Error::NotFound) => {}
+                // file not found - continue with short name generation, unless this
+                // would create an entry for one of the reserved names
+                Err(Error::NotFound) => refuse_dot_name(name)?,
                 // unexpected error - return it
                 Err(err) => return Err(err),
                 // directory already exists - return it
@@ -260,6 +273,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// Errors that can be returned:
     ///
     /// * `Error::InvalidInput` will be returned if `path` points to an existing file that is a directory.
+    /// * `Error::InvalidInput` will also be returned if the name is `.` or `..`.
     /// * `Error::InvalidFileNameLength` will be returned if the file name is empty or if it is too long.
     /// * `Error::UnsupportedFileNameCharacter` will be returned if the file name contains an invalid character.
     /// * `Error::NotEnoughSpace` will be returned if there is not enough free space to create a new file.
@@ -296,7 +310,8 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     ///
     /// Errors that can be returned:
     ///
-    /// * `Error::InvalidInput` will be returned if `path` points to an existing file that is not a directory.
+    /// * `Error::InvalidInput` will be returned if `path` points to an existing file that is not a directory,
+    ///   or if the name is `.` or `..`.
     /// * `Error::InvalidFileNameLength` will be returned if the file name is empty or if it is too long.
     /// * `Error::UnsupportedFileNameCharacter` will be returned if the file name contains an invalid character.
     /// * `Error::NotEnoughSpace` will be returned if there is not enough free space to create a new directory.
@@ -373,7 +388,8 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// Errors that can be returned:
     ///
     /// * `Error::NotFound` will be returned if `path` points to a non-existing directory entry.
-    /// * `Error::InvalidInput` will be returned if `path` points to a file that is not a directory.
+    /// * `Error::InvalidInput` will be returned if `path` points to a file that is not a directory, or if
+    ///   its last component is `.` or `..`.
     /// * `Error::DirectoryIsNotEmpty` will be returned if the specified directory is not empty.
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn remove(&self, path: &str) -> Result<(), Error<IO::Error>> {
@@ -384,6 +400,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
             let e = self.find_entry(name, Some(true), None)?;
             return e.to_dir().remove(rest);
         }
+        refuse_dot_name(name)?;
         // in case of directory check if it is empty
         let e = self.find_entry(name, None, None)?;
         if e.is_dir() && !e.to_dir().is_empty()? {
@@ -422,6 +439,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::NotFound` will be returned if `src_path` points to a non-existing directory entry or if `dst_path`
     ///   stripped from the last component does not point to an existing directory.
     /// * `Error::AlreadyExists` will be returned if `dst_path` points to an existing directory entry.
+    /// * `Error::InvalidInput` will be returned if either name is `.` or `..`.
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn rename(
         &self,
@@ -453,6 +471,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         dst_name: &str,
     ) -> Result<(), Error<IO::Error>> {
         trace!("Dir::rename_internal {} {}", src_name, dst_name);
+        refuse_dot_name(src_name)?;
         // find existing file
         let e = self.find_entry(src_name, None, None)?;
         // check if destionation filename is unused

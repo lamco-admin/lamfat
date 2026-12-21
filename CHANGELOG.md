@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory whose every read and write fails with `Error::CorruptedFileSystem`;
   before, `remove("evil/precious.conf")` removed a file from the root.
 
+- `.` and `..` can't be created, removed or renamed from a path: `create_file("..")`,
+  `create_dir(".")`, `remove("sub/.")` and `rename` with either name return
+  `Error::InvalidInput`. Creating one stored an entry named `~1`, and removing
+  `sub/.` freed `sub`'s cluster while its parent still listed it. Walking a path
+  through `.` and `..` is unchanged.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
