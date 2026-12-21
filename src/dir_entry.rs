@@ -698,6 +698,13 @@ impl<'a, IO: ReadWriteSeek, TP, OCC: OemCpConverter> DirEntry<'a, IO, TP, OCC> {
         &self.data.name
     }
 
+    /// Whether the stored long name is `name` exactly, case included.
+    #[cfg(feature = "lfn")]
+    pub(crate) fn has_exact_long_name(&self, name: &str) -> bool {
+        self.long_file_name_as_ucs2_units()
+            .is_some_and(|units| units.iter().copied().eq(name.encode_utf16()))
+    }
+
     #[cfg(feature = "lfn")]
     fn eq_name_lfn(&self, name: &str) -> bool {
         if let Some(lfn) = self.long_file_name_as_ucs2_units() {

@@ -478,13 +478,20 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         let short_name = match r {
             // destination file already exist
             DirEntryOrShortName::DirEntry(ref dst_e) => {
-                // check if source and destination entry is the same
-                if e.is_same_entry(dst_e) {
-                    // nothing to do
+                // destination file exists and it is not the same as source file - fail
+                if !e.is_same_entry(dst_e) {
+                    return Err(Error::AlreadyExists);
+                }
+                // The lookup ignores case, so a case-only rename finds the source
+                // itself. Only an identical name is nothing to do.
+                #[cfg(feature = "lfn")]
+                if !e.has_exact_long_name(dst_name) {
+                    dst_dir.generate_short_name_among_all(dst_name)?
+                } else {
                     return Ok(());
                 }
-                // destination file exists and it is not the same as source file - fail
-                return Err(Error::AlreadyExists);
+                #[cfg(not(feature = "lfn"))]
+                return Ok(());
             }
             // destionation file does not exist, short name has been generated
             DirEntryOrShortName::ShortName(short_name) => short_name,
@@ -567,6 +574,25 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
                 u32::try_from(slice.size() / u64::from(DIR_ENTRY_SIZE)).unwrap_or(u32::MAX)
             }
             DirRawStream::File(_) => MAX_DIRECTORY_ENTRIES,
+        }
+    }
+
+    /// A short name no entry here uses, the one being renamed included: Its entry
+    /// stays until the new one is written, and two entries must never share one.
+    #[cfg(feature = "lfn")]
+    fn generate_short_name_among_all(
+        &self,
+        name: &str,
+    ) -> Result<[u8; SFN_SIZE], Error<IO::Error>> {
+        let mut short_name_gen = ShortNameGenerator::new(name);
+        loop {
+            for r in self.iter() {
+                short_name_gen.add_existing(r?.raw_short_name());
+            }
+            if let Ok(short_name) = short_name_gen.generate() {
+                return Ok(short_name);
+            }
+            short_name_gen.next_iteration();
         }
     }
 

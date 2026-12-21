@@ -81,6 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory or on a full volume no longer leaves long-name entries with no
   short entry.
 
+- Renaming a file to the same name in another case (`entry.conf` to
+  `ENTRY.CONF`) changes the stored name. It returned `Ok` and did nothing. The
+  new entry gets a short name that no entry in the directory uses, the old one
+  included, and needs the `lfn` feature; without it the call is still a no-op.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
