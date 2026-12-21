@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return `Error::CorruptedFileSystem`; the `chrono` conversions clamp a date the
   disk can't represent instead of aborting.
 
+- A directory can't grow past the 65,536 entries a FAT directory may hold, and
+  the limit is checked before the first byte of a new name is written. The
+  earlier cap on directory reads cut the write off partway, leaving long-name
+  entries with no short entry, and then made the directory unlistable. A create
+  that doesn't fit now returns `Error::NotEnoughSpace` and changes nothing.
+  Reading is bounded by the size of the volume instead, which still ends a
+  cluster chain that loops, so a directory another tool made larger than the
+  limit can be listed.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

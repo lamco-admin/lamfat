@@ -182,12 +182,21 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
     }
 
     /// A directory has no recorded size, so only its cluster chain bounds it, and a
-    /// chain that loops back on itself never ends. No FAT directory can hold more
-    /// than 65,536 entries of 32 bytes, so a stream with no size that has been
-    /// read or written past that is corrupt.
+    /// chain that loops back on itself never ends. A chain that doesn't loop visits
+    /// each data cluster at most once, so a stream with no size that has been read
+    /// past the whole data area is corrupt. The bound is the volume, not the 65,536
+    /// entries a directory may hold: Other tools write larger directories, and a
+    /// reader that refuses them can't list what the volume holds.
     fn check_unsized_stream_is_bounded(&self) -> Result<(), Error<IO::Error>> {
-        const MAX_DIRECTORY_BYTES: u32 = 65_536 * 32;
-        if self.size().is_none() && self.offset > MAX_DIRECTORY_BYTES {
+        if self.size().is_some() {
+            return Ok(());
+        }
+        // The offset is 32 bits, so the bound stops a cluster short of overflowing it.
+        let limit = self
+            .fs
+            .data_area_bytes()
+            .min(u64::from(MAX_FILE_SIZE - self.fs.cluster_size()));
+        if u64::from(self.offset) > limit {
             return Err(Error::CorruptedFileSystem);
         }
         Ok(())

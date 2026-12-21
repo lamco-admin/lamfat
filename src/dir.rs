@@ -20,6 +20,9 @@ use crate::{
 
 const LFN_PADDING: u16 = 0xFFFF;
 
+/// The most entries a FAT directory can hold: 2 MiB of 32-byte entries.
+const MAX_DIRECTORY_ENTRIES: u32 = 65_536;
+
 pub(crate) enum DirRawStream<'a, IO: ReadWriteSeek, TP, OCC> {
     File(File<'a, IO, TP, OCC>),
     Root(DiskSlice<FsIoAdapter<'a, IO, TP, OCC>, FsIoAdapter<'a, IO, TP, OCC>>),
@@ -494,13 +497,22 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         let mut num_free: u32 = 0;
         let mut i: u32 = 0;
         loop {
+            // Growing the directory past the limit is refused here, before the first
+            // byte of the new name is written: A name cut short by the limit leaves
+            // long-name entries with no short entry.
+            if i >= MAX_DIRECTORY_ENTRIES {
+                return Err(Error::NotEnoughSpace);
+            }
             let raw_entry = DirEntryData::deserialize(&mut stream)?;
             if raw_entry.is_end() {
                 // first unused entry - all remaining space can be used
                 if num_free == 0 {
                     first_free = i;
                 }
-                let pos = u64::from(first_free * DIR_ENTRY_SIZE);
+                if num_entries > MAX_DIRECTORY_ENTRIES - first_free {
+                    return Err(Error::NotEnoughSpace);
+                }
+                let pos = u64::from(first_free) * u64::from(DIR_ENTRY_SIZE);
                 stream.seek(io::SeekFrom::Start(pos))?;
                 return Ok(stream);
             } else if raw_entry.is_deleted() {
@@ -511,7 +523,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
                 num_free += 1;
                 if num_free == num_entries {
                     // enough space for new file
-                    let pos = u64::from(first_free * DIR_ENTRY_SIZE);
+                    let pos = u64::from(first_free) * u64::from(DIR_ENTRY_SIZE);
                     stream.seek(io::SeekFrom::Start(pos))?;
                     return Ok(stream);
                 }

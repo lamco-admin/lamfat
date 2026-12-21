@@ -483,6 +483,10 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
         Ok(self.offset_from_sector(sector))
     }
 
+    pub(crate) fn data_area_bytes(&self) -> u64 {
+        self.bytes_from_clusters(self.total_clusters)
+    }
+
     pub(crate) fn bytes_from_clusters(&self, clusters: u32) -> u64 {
         self.bpb
             .bytes_from_sectors(self.bpb.sectors_from_clusters(clusters))

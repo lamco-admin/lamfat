@@ -63,6 +63,10 @@ env_logger = "0.11"
 tempfile = "3.24.0"
 
 # The `ls` example prints timestamps, so it needs the (non-default) chrono feature.
+[[test]]
+name = "regressions"
+required-features = ["std", "alloc", "lfn"]
+
 [[example]]
 name = "ls"
 required-features = ["chrono"]
