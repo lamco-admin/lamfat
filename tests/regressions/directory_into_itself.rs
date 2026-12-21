@@ -55,9 +55,10 @@ fn a_subdirectory_cannot_move_into_its_own_subtree() {
 #[test]
 fn a_directory_can_still_move_to_a_sibling_and_to_an_ancestor() {
     let image = volume();
-    let (outcome, _) = run(&image, |root| {
+    let (outcome, after) = run(&image, |root| {
         root.rename("a/b/c", &root, "sibling/c")?;
         root.rename("sibling/c", &root, "back-at-the-top")
     });
     outcome.expect("moves that don't enter the moved directory");
+    assert_fsck_clean(&after);
 }

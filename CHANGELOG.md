@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and left no entry that names the directory, so `fsck.vfat` reclaimed the
   whole subtree.
 
+- Moving a directory to another parent rewrites its `..` entry to name the new
+  parent (0 for the root). It kept the old one, which `fsck.vfat` reports as
+  "Invalid '..' entry" and which sent a walk up from the directory to the wrong
+  place.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

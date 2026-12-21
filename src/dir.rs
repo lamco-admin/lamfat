@@ -347,12 +347,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
                 );
                 dir.write_entry(".", sfn_entry)?;
                 let dotdot_sfn = ShortNameGenerator::generate_dotdot();
-                // cluster of the root dir shall be set to 0 in directory entries.
-                let dotdot_cluster = if self.stream.is_root_dir() {
-                    None
-                } else {
-                    self.stream.first_cluster()
-                };
+                let dotdot_cluster = self.cluster_named_by_dot_dot();
                 let sfn_entry =
                     self.create_sfn_entry(dotdot_sfn, FileAttributes::DIRECTORY, dotdot_cluster);
                 dir.write_entry("..", sfn_entry)?;
@@ -506,7 +501,41 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         }
         // save new directory entry
         let sfn_entry = e.data.renamed(short_name);
-        dst_dir.write_entry(dst_name, sfn_entry)?;
+        let moved = dst_dir.write_entry(dst_name, sfn_entry)?;
+        if moved.is_dir() {
+            moved
+                .to_dir()
+                .point_dot_dot_at(dst_dir.cluster_named_by_dot_dot())?;
+        }
+        Ok(())
+    }
+
+    /// The cluster a child's `..` entry holds for this directory: 0 (None) for the
+    /// root, whatever its real first cluster is on FAT32.
+    fn cluster_named_by_dot_dot(&self) -> Option<u32> {
+        if self.stream.is_root_dir() {
+            None
+        } else {
+            self.stream.first_cluster()
+        }
+    }
+
+    /// Rewrites this directory's `..` entry if it names another parent. A
+    /// directory without one is left alone: There is nothing to correct.
+    fn point_dot_dot_at(&self, parent: Option<u32>) -> Result<(), Error<IO::Error>> {
+        let dot_dot = match self.find_entry("..", Some(true), None) {
+            Ok(entry) => entry,
+            Err(Error::NotFound) => return Ok(()),
+            Err(err) => return Err(err),
+        };
+        if dot_dot.first_cluster() == parent {
+            return Ok(());
+        }
+        let mut raw_entry = dot_dot.data.clone();
+        raw_entry.set_first_cluster(parent, self.fs.fat_type());
+        let mut stream = self.stream.clone();
+        stream.seek(SeekFrom::Start(dot_dot.offset_range.0))?;
+        raw_entry.serialize(&mut stream)?;
         Ok(())
     }
 

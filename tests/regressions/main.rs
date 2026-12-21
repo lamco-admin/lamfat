@@ -2,6 +2,7 @@
 //! module holds the tests for one defect and says what the old code did.
 
 mod active_fat;
+mod directory_dotdot;
 mod directory_into_itself;
 mod directory_limit;
 mod dot_names;
