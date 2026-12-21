@@ -405,7 +405,11 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         if let Some(n) = e.first_cluster() {
             self.fs.free_cluster_chain(n)?;
         }
-        // free long and short name entries
+        self.delete_entries(&e)?;
+        Ok(())
+    }
+
+    fn delete_entries(&self, e: &DirEntry<'a, IO, TP, OCC>) -> Result<(), Error<IO::Error>> {
         let mut stream = self.stream.clone();
         stream.seek(SeekFrom::Start(e.offset_range.0))?;
         let num = ((e.offset_range.1 - e.offset_range.0) / u64::from(DIR_ENTRY_SIZE)) as usize;
@@ -488,18 +492,9 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         if e.is_dir() {
             dst_dir.refuse_inside(&e)?;
         }
-        // free long and short name entries
-        let mut stream = self.stream.clone();
-        stream.seek(SeekFrom::Start(e.offset_range.0))?;
-        let num = ((e.offset_range.1 - e.offset_range.0) / u64::from(DIR_ENTRY_SIZE)) as usize;
-        for _ in 0..num {
-            let mut data = DirEntryData::deserialize(&mut stream)?;
-            trace!("removing LFN entry {:?}", data);
-            data.set_deleted();
-            stream.seek(SeekFrom::Current(-i64::from(DIR_ENTRY_SIZE)))?;
-            data.serialize(&mut stream)?;
-        }
-        // save new directory entry
+        // The new entry goes in before the old one comes out: A destination that
+        // doesn't fit fails here with the source untouched, where deleting first
+        // lost the file.
         let sfn_entry = e.data.renamed(short_name);
         let moved = dst_dir.write_entry(dst_name, sfn_entry)?;
         if moved.is_dir() {
@@ -507,6 +502,7 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
                 .to_dir()
                 .point_dot_dot_at(dst_dir.cluster_named_by_dot_dot())?;
         }
+        self.delete_entries(&e)?;
         Ok(())
     }
 
@@ -563,19 +559,31 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         Err(Error::CorruptedFileSystem)
     }
 
+    /// The entries this directory can hold: Fixed for a FAT12/16 root, the format's
+    /// limit for anything that grows by clusters.
+    fn capacity_in_entries(&self) -> u32 {
+        match &self.stream {
+            DirRawStream::Root(slice) => {
+                u32::try_from(slice.size() / u64::from(DIR_ENTRY_SIZE)).unwrap_or(u32::MAX)
+            }
+            DirRawStream::File(_) => MAX_DIRECTORY_ENTRIES,
+        }
+    }
+
     fn find_free_entries(
         &self,
         num_entries: u32,
     ) -> Result<DirRawStream<'a, IO, TP, OCC>, Error<IO::Error>> {
+        let capacity = self.capacity_in_entries();
         let mut stream = self.stream.clone();
         let mut first_free: u32 = 0;
         let mut num_free: u32 = 0;
         let mut i: u32 = 0;
         loop {
-            // Growing the directory past the limit is refused here, before the first
-            // byte of the new name is written: A name cut short by the limit leaves
-            // long-name entries with no short entry.
-            if i >= MAX_DIRECTORY_ENTRIES {
+            // A name that doesn't fit is refused here, before the first byte of it is
+            // written: Cut short by the end of the directory it leaves long-name
+            // entries with no short entry.
+            if i >= capacity {
                 return Err(Error::NotEnoughSpace);
             }
             let raw_entry = DirEntryData::deserialize(&mut stream)?;
@@ -584,11 +592,10 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
                 if num_free == 0 {
                     first_free = i;
                 }
-                if num_entries > MAX_DIRECTORY_ENTRIES - first_free {
+                if num_entries > capacity - first_free {
                     return Err(Error::NotEnoughSpace);
                 }
-                let pos = u64::from(first_free) * u64::from(DIR_ENTRY_SIZE);
-                stream.seek(io::SeekFrom::Start(pos))?;
+                Self::extend_to_hold(&mut stream, first_free, num_entries)?;
                 return Ok(stream);
             } else if raw_entry.is_deleted() {
                 // free entry - calculate number of free entries in a row
@@ -608,6 +615,30 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
             }
             i += 1;
         }
+    }
+
+    /// Grows the cluster chain until it covers the entries about to be written,
+    /// then leaves `stream` at the first of them. A write that ran out of clusters
+    /// partway through a long name left entries with no short entry, and a rename
+    /// that had already deleted its source lost the file. The clusters added here
+    /// are zeroed, which a directory reads as unused entries.
+    fn extend_to_hold(
+        stream: &mut DirRawStream<'a, IO, TP, OCC>,
+        first_free: u32,
+        num_entries: u32,
+    ) -> Result<(), Error<IO::Error>> {
+        let entry_size = u64::from(DIR_ENTRY_SIZE);
+        let start = u64::from(first_free) * entry_size;
+        let end = start + u64::from(num_entries) * entry_size;
+        let reached = stream.seek(io::SeekFrom::Start(end))?;
+        if reached < end {
+            const ZEROS: [u8; DIR_ENTRY_SIZE as usize] = [0; DIR_ENTRY_SIZE as usize];
+            for _ in 0..(end - reached) / entry_size {
+                stream.write_all(&ZEROS)?;
+            }
+        }
+        stream.seek(io::SeekFrom::Start(start))?;
+        Ok(())
     }
 
     fn create_sfn_entry(

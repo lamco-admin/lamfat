@@ -8,5 +8,6 @@ mod directory_limit;
 mod dot_names;
 mod fixture;
 mod free_marked_chain;
+mod rename_failure;
 mod small_fat32;
 mod zero_cluster_directory;

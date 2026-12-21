@@ -70,6 +70,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Invalid '..' entry" and which sent a walk up from the directory to the wrong
   place.
 
+- A rename that can't finish leaves the file where it was. The destination
+  entry is written before the source entry is deleted, and the room for it (the
+  rest of a FAT12/16 root directory, or the clusters a growing directory needs)
+  is checked and reserved first, so a destination that doesn't fit returns
+  `Error::NotEnoughSpace` with nothing changed. It deleted the source first and
+  lost the file when the write then failed. A rename into a directory with no
+  room for the new name's entries now fails where one that only fit by reusing
+  the old name's slots used to succeed. Creating a file in a full root
+  directory or on a full volume no longer leaves long-name entries with no
+  short entry.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

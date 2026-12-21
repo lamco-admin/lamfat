@@ -845,6 +845,10 @@ impl<B: BorrowMut<S>, S: ReadWriteSeek> DiskSlice<B, S> {
     pub(crate) fn abs_pos(&self) -> u64 {
         self.begin + self.offset
     }
+
+    pub(crate) fn size(&self) -> u64 {
+        self.size
+    }
 }
 
 // Note: derive cannot be used because of invalid bounds. See: https://github.com/rust-lang/rust/issues/26925
