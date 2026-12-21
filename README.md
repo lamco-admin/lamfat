@@ -10,7 +10,7 @@ A `no_std` FAT12/16/32 filesystem library — read and write — for embedded an
 UEFI-bootloader contexts that need to read a kernel (or write a config) on a FAT
 volume without a userspace filesystem stack.
 
-Faithful republish of [rafalh/rust-fatfs](https://github.com/rafalh/rust-fatfs).
+Maintained fork of [rafalh/rust-fatfs](https://github.com/rafalh/rust-fatfs).
 See [`PROVENANCE.md`](https://github.com/lamco-admin/lamfat/blob/main/PROVENANCE.md)
 for the exact upstream commit and the full list of changes from upstream.
 
@@ -30,9 +30,31 @@ volume:
 - Reads and writes files; creates and removes files and directories.
 - Handles FAT12, FAT16, and FAT32, short (8.3) and long file names (`lfn`).
 
-It is the same battle-tested `fatfs` engine, repackaged under a distinct crate
-name so it can be a published dependency of the LamBoot bootloader family and
-packaged for Debian/Fedora. The on-disk format logic is unchanged from upstream.
+It is a maintained fork of the `fatfs` engine ([rust-fatfs](https://github.com/rafalh/rust-fatfs)),
+published under a distinct crate name so it can be a dependency of the LamBoot
+bootloader family and packaged for Debian/Fedora. The fork fixes crashes, data
+loss on failed writes, and volumes the engine used to refuse; the list is in
+[`PROVENANCE.md`](PROVENANCE.md) and the [`CHANGELOG.md`](CHANGELOG.md).
+
+## Crash safety
+
+lamfat has no journal and no transaction, and the writer does not promise that a
+power cut or a crash leaves the volume consistent. What it does:
+
+- `remove` deletes the directory entry before it frees the cluster chain, a
+  directory that grows is zeroed before the new cluster joins the chain, and
+  `rename` writes the new entry before it deletes the old one. A cut in the
+  middle of those leaves, at worst, unreachable clusters, an entry listed
+  twice, or a half-written name, never a file with no name or an entry that
+  names free clusters.
+- A cut can still leave a volume that needs `fsck.vfat` (or Windows' check
+  disk): The two FAT copies are written one after the other, an entry is
+  written field by field, and the FSInfo free count is written only at unmount.
+- The dirty bit is set before the first write and cleared at unmount, so an
+  unclean stop shows as a dirty volume.
+
+Don't use the writer where a cut must not need repair. Read-only use, as in
+LamBoot's fallback readers, is unaffected.
 
 ## Installation
 
@@ -81,11 +103,11 @@ long file names and formatting; the core read path works without it.
 
 Issues and pull requests are welcome at
 [github.com/lamco-admin/lamfat](https://github.com/lamco-admin/lamfat). Changes
-that aren't specific to this republish belong upstream at
+that aren't specific to this fork belong upstream at
 [rafalh/rust-fatfs](https://github.com/rafalh/rust-fatfs).
 
 ## License
 
 MIT. See [`LICENSE-MIT`](LICENSE-MIT). Original copyright held by Rafał Harabień
-(2017); republish-level modifications copyright Lamco Development LLC (2026). See
+(2017); fork-level modifications copyright Lamco Development LLC (2026). See
 [`NOTICE`](NOTICE) and [`PROVENANCE.md`](PROVENANCE.md).

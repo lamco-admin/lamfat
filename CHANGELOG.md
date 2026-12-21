@@ -96,6 +96,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave the volume needing `fsck.vfat`, and the README says what is and isn't
   covered.
 
+### Changed
+
+- `README.md`, `PROVENANCE.md`, `NOTICE` and the package description call lamfat
+  a maintained fork of rust-fatfs and list the changes made to the source. The
+  README states what the writer does and doesn't guarantee after a power cut.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
