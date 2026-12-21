@@ -16,8 +16,8 @@ use crate::{
     file::File,
     io::{self, IoBase, Read, ReadLeExt, Seek, SeekFrom, Write, WriteLeExt},
     table::{
-        alloc_cluster, count_free_clusters, format_fat, read_fat_flags, ClusterIterator,
-        RESERVED_FAT_ENTRIES,
+        claim_cluster, count_free_clusters, format_fat, link_cluster, read_fat_flags,
+        ClusterIterator, RESERVED_FAT_ENTRIES,
     },
     time::{DefaultTimeProvider, TimeProvider},
 };
@@ -536,20 +536,22 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
     ) -> Result<u32, Error<IO::Error>> {
         trace!("alloc_cluster");
         let hint = self.fs_info.borrow().next_free_cluster;
-        let cluster = {
-            let mut fat = self.fat_slice();
-            alloc_cluster(
-                &mut fat,
-                self.fat_type,
-                prev_cluster,
-                hint,
-                self.total_clusters,
-            )?
-        };
+        let cluster = claim_cluster(
+            &mut self.fat_slice(),
+            self.fat_type,
+            prev_cluster,
+            hint,
+            self.total_clusters,
+        )?;
         if zero {
             let mut disk = self.disk.borrow_mut();
             disk.seek(SeekFrom::Start(self.offset_from_cluster(cluster)?))?;
             write_zeros(&mut *disk, u64::from(self.cluster_size()))?;
+        }
+        // Linked last: A cluster zeroed before it joins the chain can't be read as
+        // directory entries made of whatever it held before.
+        if let Some(prev) = prev_cluster {
+            link_cluster(&mut self.fat_slice(), self.fat_type, prev, cluster)?;
         }
         let mut fs_info = self.fs_info.borrow_mut();
         fs_info.set_next_free_cluster(cluster.saturating_add(1));
@@ -1272,7 +1274,7 @@ pub fn format_volume<S: ReadWriteSeek>(
     if fat_type == FatType::Fat32 {
         let root_dir_first_cluster = {
             let mut fat_slice = fat_slice::<S, &mut S>(storage, bpb);
-            alloc_cluster(&mut fat_slice, fat_type, None, None, 1)?
+            claim_cluster(&mut fat_slice, fat_type, None, None, 1)?
         };
         assert_eq!(root_dir_first_cluster, bpb.root_dir_first_cluster);
         let first_data_sector = reserved_sectors + sectors_per_all_fats + root_dir_sectors;

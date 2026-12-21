@@ -86,6 +86,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new entry gets a short name that no entry in the directory uses, the old one
   included, and needs the `lfn` feature; without it the call is still a no-op.
 
+- Write order now keeps a power cut from doing damage that a later write can't
+  undo. `remove` deletes the directory entry before it frees the cluster chain,
+  so a cut leaves unreachable clusters (which `fsck.vfat` reclaims) and not an
+  entry that names free ones. A directory that grows is zeroed before the new
+  cluster joins the chain, so a cut can't make the cluster's old bytes read as
+  entries. `rename` writes the new entry before the old one comes out, so a cut
+  leaves the file with one name or both. This is no journal: A cut can still
+  leave the volume needing `fsck.vfat`, and the README says what is and isn't
+  covered.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

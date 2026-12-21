@@ -401,11 +401,13 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         if e.is_dir() && !e.to_dir().is_empty()? {
             return Err(Error::DirectoryIsNotEmpty);
         }
-        // free data
+        // The entry goes first: A cut after the chain was freed would leave an entry
+        // naming clusters any later write may take. Cut here, the clusters are
+        // merely unreachable, which fsck reclaims.
+        self.delete_entries(&e)?;
         if let Some(n) = e.first_cluster() {
             self.fs.free_cluster_chain(n)?;
         }
-        self.delete_entries(&e)?;
         Ok(())
     }
 

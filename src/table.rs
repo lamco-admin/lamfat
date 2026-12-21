@@ -129,26 +129,6 @@ where
     }
 }
 
-pub(crate) fn alloc_cluster<S, E>(
-    fat: &mut S,
-    fat_type: FatType,
-    prev_cluster: Option<u32>,
-    hint: Option<u32>,
-    total_clusters: u32,
-) -> Result<u32, Error<E>>
-where
-    S: Read + Write + Seek,
-    E: IoError,
-    Error<E>: From<S::Error>,
-{
-    let new_cluster = claim_cluster(fat, fat_type, prev_cluster, hint, total_clusters)?;
-    if let Some(n) = prev_cluster {
-        link_cluster(fat, fat_type, n, new_cluster)?;
-    }
-    trace!("allocated cluster {}", new_cluster);
-    Ok(new_cluster)
-}
-
 /// Marks a free cluster as the end of a chain without linking it to `prev_cluster`.
 /// `prev_cluster` is only checked: When it's the cluster the search lands on, the
 /// FAT calls the last cluster of a live chain free, and linking it to itself would
@@ -732,6 +712,25 @@ mod tests {
 
     use super::*;
 
+    fn alloc_and_link<S, E>(
+        fat: &mut S,
+        fat_type: FatType,
+        prev_cluster: Option<u32>,
+        hint: Option<u32>,
+        total_clusters: u32,
+    ) -> Result<u32, Error<E>>
+    where
+        S: Read + Write + Seek,
+        E: IoError,
+        Error<E>: From<S::Error>,
+    {
+        let new_cluster = claim_cluster(fat, fat_type, prev_cluster, hint, total_clusters)?;
+        if let Some(prev) = prev_cluster {
+            link_cluster(fat, fat_type, prev, new_cluster)?;
+        }
+        Ok(new_cluster)
+    }
+
     fn test_fat<S: Read + Write + Seek>(fat_type: FatType, mut cur: S) {
         // based on cluster maps from Wikipedia:
         // https://en.wikipedia.org/wiki/Design_of_the_FAT_file_system#Cluster_map
@@ -788,7 +787,7 @@ mod tests {
 
         // test allocation
         assert_eq!(
-            alloc_cluster(&mut cur, fat_type, None, Some(0x13), 0x1E).ok(),
+            claim_cluster(&mut cur, fat_type, None, Some(0x13), 0x1E).ok(),
             Some(0x1B)
         );
         assert_eq!(
@@ -796,7 +795,7 @@ mod tests {
             Some(FatValue::EndOfChain)
         );
         assert_eq!(
-            alloc_cluster(&mut cur, fat_type, Some(0x1B), None, 0x1E).ok(),
+            alloc_and_link(&mut cur, fat_type, Some(0x1B), None, 0x1E).ok(),
             Some(0x12)
         );
         assert_eq!(

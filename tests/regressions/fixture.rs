@@ -131,15 +131,25 @@ impl Fat32Layout {
     }
 
     pub fn first_cluster_of(&self, image: &[u8], dir_cluster: u32, short_name: &[u8; 11]) -> u32 {
+        self.try_first_cluster_of(image, dir_cluster, short_name)
+            .unwrap_or_else(|| panic!("no entry {short_name:?}"))
+    }
+
+    pub fn try_first_cluster_of(
+        &self,
+        image: &[u8],
+        dir_cluster: u32,
+        short_name: &[u8; 11],
+    ) -> Option<u32> {
         let start = self.cluster_start(dir_cluster);
         for entry in image[start..start + self.cluster_bytes].chunks(ENTRY) {
             if &entry[..11] == short_name {
                 let high = u32::from(u16::from_le_bytes([entry[20], entry[21]]));
                 let low = u32::from(u16::from_le_bytes([entry[26], entry[27]]));
-                return high << 16 | low;
+                return Some(high << 16 | low);
             }
         }
-        panic!("no entry {short_name:?}");
+        None
     }
 }
 
@@ -225,4 +235,79 @@ pub fn assert_fsck_clean(image: &[u8]) {
     if let Some(report) = fsck(image) {
         assert!(report.is_empty(), "fsck.vfat reports:\n{report}");
     }
+}
+
+/// Storage that logs every write call, so a test can rebuild the volume as a power
+/// cut after any one of them would have left it.
+pub struct Recorder {
+    data: Vec<u8>,
+    position: u64,
+    writes: Vec<(usize, Vec<u8>)>,
+}
+
+impl std::io::Read for Recorder {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let start = self.position as usize;
+        let count = buf.len().min(self.data.len().saturating_sub(start));
+        buf[..count].copy_from_slice(&self.data[start..start + count]);
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl std::io::Write for Recorder {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let start = self.position as usize;
+        if start + buf.len() > self.data.len() {
+            return Ok(0);
+        }
+        self.data[start..start + buf.len()].copy_from_slice(buf);
+        self.writes.push((start, buf.to_vec()));
+        self.position += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Seek for Recorder {
+    fn seek(&mut self, from: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.position = match from {
+            std::io::SeekFrom::Start(offset) => offset,
+            std::io::SeekFrom::Current(delta) => (self.position as i64 + delta) as u64,
+            std::io::SeekFrom::End(delta) => (self.data.len() as i64 + delta) as u64,
+        };
+        Ok(self.position)
+    }
+}
+
+pub type RecordedRoot<'v, 'd> =
+    Dir<'v, StdIoWrapper<&'d mut Recorder>, DefaultTimeProvider, LossyOemCpConverter>;
+
+/// Every volume a power cut could leave while `operation` runs: The image as it
+/// was, then after each write call, ending with the finished operation and the
+/// unmount that follows it.
+pub fn images_after_each_write(
+    image: &[u8],
+    operation: impl FnOnce(RecordedRoot<'_, '_>) -> Outcome,
+) -> Vec<Vec<u8>> {
+    let mut recorder = Recorder {
+        data: image.to_vec(),
+        position: 0,
+        writes: Vec::new(),
+    };
+    {
+        let options = FsOptions::new().update_accessed_date(false);
+        let volume = FileSystem::new(&mut recorder, options).expect("mount");
+        operation(volume.root_dir()).expect("the operation under test");
+    }
+    let mut current = image.to_vec();
+    let mut images = vec![current.clone()];
+    for (offset, bytes) in &recorder.writes {
+        current[*offset..*offset + bytes.len()].copy_from_slice(bytes);
+        images.push(current.clone());
+    }
+    images
 }
