@@ -24,6 +24,10 @@ pub struct File<'a, IO: ReadWriteSeek, TP, OCC> {
     entry: Option<DirEntryEditor>,
     // file-system reference
     fs: &'a FileSystem<IO, TP, OCC>,
+    // Cycle detection for a stream with no size: See `visit_unsized`
+    loop_probe: u32,
+    loop_steps: u32,
+    loop_window: u32,
 }
 
 /// An extent containing a file's data on disk.
@@ -49,6 +53,9 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
             fs,
             current_cluster: None, // cluster before first one
             offset: 0,
+            loop_probe: 0,
+            loop_steps: 0,
+            loop_window: 1,
         }
     }
 
@@ -202,6 +209,28 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
         Ok(())
     }
 
+    /// Brent's cycle detection over the clusters a sequential read or write walks
+    /// through, for a stream with no size (a directory). The volume's size bounds
+    /// such a stream too, but the boot sector says how big the volume is, and one
+    /// that claims a hundred gigabytes makes a loop of a single cluster cost
+    /// minutes. A cluster seen again within the window is a loop. Cluster 0 can't
+    /// be in a chain, so it marks "nothing remembered".
+    fn visit_unsized(&mut self, cluster: u32) -> Result<(), Error<IO::Error>> {
+        if self.size().is_some() {
+            return Ok(());
+        }
+        if cluster == self.loop_probe {
+            return Err(Error::CorruptedFileSystem);
+        }
+        self.loop_steps += 1;
+        if self.loop_steps >= self.loop_window {
+            self.loop_probe = cluster;
+            self.loop_steps = 0;
+            self.loop_window = self.loop_window.saturating_mul(2);
+        }
+        Ok(())
+    }
+
     fn is_dir(&self) -> bool {
         match self.entry {
             Some(ref e) => e.inner().is_dir(),
@@ -267,6 +296,9 @@ impl<IO: ReadWriteSeek, TP, OCC> Clone for File<'_, IO, TP, OCC> {
             offset: self.offset,
             entry: self.entry.clone(),
             fs: self.fs,
+            loop_probe: self.loop_probe,
+            loop_steps: self.loop_steps,
+            loop_window: self.loop_window,
         }
     }
 }
@@ -299,6 +331,7 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
         let Some(current_cluster) = current_cluster_opt else {
             return Ok(0);
         };
+
         let offset_in_cluster = self.offset % cluster_size;
         let bytes_left_in_cluster = (cluster_size - offset_in_cluster) as usize;
         let bytes_left_in_file = self.bytes_left_in_file().unwrap_or(bytes_left_in_cluster);
@@ -317,8 +350,14 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
         if read_bytes == 0 {
             return Ok(0);
         }
+        // Only a cluster the stream moved into counts, not one a read of nothing
+        // looked at, or asking twice would look like a loop.
+        let entered_cluster = self.offset % cluster_size == 0;
         self.offset += read_bytes as u32;
         self.current_cluster = Some(current_cluster);
+        if entered_cluster {
+            self.visit_unsized(current_cluster)?;
+        }
 
         if let Some(ref mut e) = self.entry {
             if self.fs.options.update_accessed_date {
@@ -404,8 +443,12 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Write for File<'_, IO, TP, OCC> {
             return Ok(0);
         }
         // some bytes were writter - update position and optionally size
+        let entered_cluster = self.offset % cluster_size == 0;
         self.offset += written_bytes as u32;
         self.current_cluster = Some(current_cluster);
+        if entered_cluster {
+            self.visit_unsized(current_cluster)?;
+        }
         self.update_dir_entry_after_write();
         Ok(written_bytes)
     }
@@ -497,6 +540,9 @@ impl<IO: ReadWriteSeek, TP, OCC> Seek for File<'_, IO, TP, OCC> {
         };
         self.offset = new_offset;
         self.current_cluster = new_cluster;
+        self.loop_probe = 0;
+        self.loop_steps = 0;
+        self.loop_window = 1;
         Ok(u64::from(self.offset))
     }
 }

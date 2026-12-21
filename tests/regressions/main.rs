@@ -8,6 +8,7 @@ mod directory_limit;
 mod dot_names;
 mod fixture;
 mod free_marked_chain;
+mod looping_directory;
 mod power_loss_order;
 mod rename_case;
 mod rename_failure;

@@ -26,9 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier cap on directory reads cut the write off partway, leaving long-name
   entries with no short entry, and then made the directory unlistable. A create
   that doesn't fit now returns `Error::NotEnoughSpace` and changes nothing.
-  Reading is bounded by the size of the volume instead, which still ends a
-  cluster chain that loops, so a directory another tool made larger than the
+  Reading a directory is bounded by the size of the volume instead (and by
+  loop detection, below), so a directory another tool made larger than the
   limit can be listed.
+- A directory whose cluster chain loops is detected from the chain (Brent's
+  cycle detection over the clusters a scan visits) and returns
+  `Error::CorruptedFileSystem` after a few steps. The volume-size bound alone
+  let a boot sector that claims a huge volume turn a one-cluster loop into half
+  a minute of reading; the fuzzer found it.
 
 - A boot sector that turns mirroring off and names an active FAT the volume
   doesn't have (the field is 4 bits, so up to 15) is refused with
