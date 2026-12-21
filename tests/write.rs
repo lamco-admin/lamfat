@@ -497,15 +497,27 @@ fn test_create_file_with_multibyte_first_character(fs: FileSystem) {
 
 #[test]
 fn test_create_file_with_multibyte_first_character_fat12() {
-    call_with_fs(test_create_file_with_multibyte_first_character, FAT12_IMG, 91)
+    call_with_fs(
+        test_create_file_with_multibyte_first_character,
+        FAT12_IMG,
+        91,
+    )
 }
 
 #[test]
 fn test_create_file_with_multibyte_first_character_fat16() {
-    call_with_fs(test_create_file_with_multibyte_first_character, FAT16_IMG, 92)
+    call_with_fs(
+        test_create_file_with_multibyte_first_character,
+        FAT16_IMG,
+        92,
+    )
 }
 
 #[test]
 fn test_create_file_with_multibyte_first_character_fat32() {
-    call_with_fs(test_create_file_with_multibyte_first_character, FAT32_IMG, 93)
+    call_with_fs(
+        test_create_file_with_multibyte_first_character,
+        FAT32_IMG,
+        93,
+    )
 }

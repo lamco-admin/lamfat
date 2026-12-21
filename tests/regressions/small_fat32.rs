@@ -37,7 +37,7 @@ fn a_small_fat32_volume_can_be_written_and_read_back() {
         let volume = mount(&mut disk);
         let dir = volume.root_dir().create_dir("loader").expect("create dir");
         let mut file = dir.create_file("entry.conf").expect("create file");
-        file.write_all(&[0x5A; 40_000]).expect("write");
+        file.write_all(&vec![0x5A; 40_000]).expect("write");
     }
     let image = disk.into_inner();
     assert_fsck_clean(&image);
