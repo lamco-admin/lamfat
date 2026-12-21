@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cluster chain that loops, so a directory another tool made larger than the
   limit can be listed.
 
+- A boot sector that turns mirroring off and names an active FAT the volume
+  doesn't have (the field is 4 bits, so up to 15) is refused with
+  `Error::CorruptedFileSystem`. It used to place every FAT write past the FAT
+  area, inside the data area, where it overwrote files; with a large FAT size
+  the offset also overflowed.
+
 ### Added
 
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,

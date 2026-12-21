@@ -1,5 +1,6 @@
 //! Regressions for defects found by the 2026-12 review of the write path. Each
 //! module holds the tests for one defect and says what the old code did.
 
+mod active_fat;
 mod directory_limit;
 mod fixture;

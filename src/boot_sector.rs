@@ -204,6 +204,16 @@ impl BiosParameterBlock {
             error!("invalid fats value in BPB: {}", self.fats);
             return Err(Error::CorruptedFileSystem);
         }
+        // 0 when mirroring is on. Otherwise the field names the one FAT in use, and
+        // one past the last puts every FAT write at an arbitrary sector of the volume.
+        if self.active_fat() >= u16::from(self.fats) {
+            error!(
+                "invalid active FAT in BPB: {} of {} FATs",
+                self.active_fat(),
+                self.fats
+            );
+            return Err(Error::CorruptedFileSystem);
+        }
         if self.fats > 2 {
             // Microsoft document indicates that few implementations support any values other than 1 or 2
             warn!(

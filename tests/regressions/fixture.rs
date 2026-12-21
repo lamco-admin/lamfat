@@ -44,6 +44,7 @@ pub fn run(image: &[u8], operation: impl FnOnce(Root<'_, '_>) -> Outcome) -> (Ou
 
 pub fn mount(disk: &mut Disk) -> Volume<'_> {
     let options = FsOptions::new().update_accessed_date(false);
+    disk.set_position(0);
     FileSystem::new(disk, options).expect("mount")
 }
 
