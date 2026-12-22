@@ -11,6 +11,12 @@ target=${1:?usage: campaign.sh <target> <minutes> [workers]}
 minutes=${2:?usage: campaign.sh <target> <minutes> [workers]}
 workers=${3:-4}
 
+# libFuzzer's fork mode keeps its working folders under $TMPDIR. /tmp is a
+# RAM-backed tmpfs that other sessions share, and a long run can fill it, so
+# default to a folder on disk and keep any value the caller already set.
+export TMPDIR="${TMPDIR:-/var/tmp/fuzz-tmp}"
+mkdir -p "$TMPDIR"
+
 cd "$(dirname "$0")/.."
 ./fuzz/seed-corpus.sh
 
