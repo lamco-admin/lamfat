@@ -58,6 +58,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"], opti
 [dev-dependencies]
 env_logger = "0.11"
 tempfile = "3.24.0"
+sha2 = "0.11"
 
 # The `ls` example prints timestamps, so it needs the (non-default) chrono feature.
 [[test]]
@@ -172,3 +173,7 @@ needless_borrows_for_generic_args = "allow"
 type_complexity = "allow"
 checked_conversions = "allow"
 should_panic_without_expect = "allow"
+
+[[example]]
+name = "audit_fat"
+required-features = ["std", "alloc", "lfn"]

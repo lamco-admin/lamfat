@@ -1,0 +1,8 @@
+h32_4kn_260M|260M|kernel|small|-F 32 -S 4096 -s 1
+h32_4kn_100M_small|100M|kernel|small|-F 32 -S 4096 -s 1
+h32_4kn_512M|512M|kernel|small|-F 32 -S 4096 -s 1
+h32_512e_260M|260M|kernel|small|-F 32
+h32_512e_512M|512M|kernel|small|-F 32
+h32_512e_100M|100M|kernel|small|-F 32
+h16_4kn_64M|64M|kernel|small|-F 16 -S 4096 -s 1
+h32_s2_4kn|256M|kernel|small|-F 32 -S 4096 -s 2

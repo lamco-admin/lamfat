@@ -1,0 +1,39 @@
+h12|16M|kernel|tiny|-F 12
+h12_f1|16M|mtools|tiny|-F 12 -f 1
+h12_flop|1440K|mtools|tiny|-F 12
+h12_s1|4M|kernel|tiny|-F 12 -s 1
+h16|64M|kernel|small|-F 16
+h16_s1|64M|kernel|small|-F 16 -s 1
+h16_s128|512M|mtools|small|-F 16 -s 128
+h16_f1|64M|mtools|small|-F 16 -f 1
+h16_r64|64M|kernel|tiny|-F 16 -r 64
+h16_r1024|64M|kernel|root16|-F 16 -r 1024
+h16_r16|64M|kernel|tiny|-F 16 -r 16
+h16_R8|64M|kernel|small|-F 16 -R 8
+h16_S4096|128M|kernel|small|-F 16 -S 4096
+h16_S2048|64M|kernel|small|-F 16 -S 2048
+h32_default|160M|kernel|full|-F 32
+h32_mt|160M|mtools|full|-F 32
+h32_f1|160M|kernel|full|-F 32 -f 1
+h32_R2x|160M|kernel|small|-F 32 -R 16
+h32_R64|160M|kernel|small|-F 32 -R 64
+h32_S4096|256M|kernel|small|-F 32 -S 4096
+h32_S4096_s1|256M|kernel|small|-F 32 -S 4096 -s 1
+h32_S2048|160M|kernel|small|-F 32 -S 2048
+h32_s1|160M|kernel|small|-F 32 -s 1
+h32_s2|160M|kernel|small|-F 32 -s 2
+h32_s4|160M|kernel|small|-F 32 -s 4
+h32_s8|160M|kernel|small|-F 32 -s 8
+h32_s16|160M|kernel|small|-F 32 -s 16
+h32_s32|160M|kernel|small|-F 32 -s 32
+h32_s64|256M|kernel|small|-F 32 -s 64
+h32_s128|512M|kernel|small|-F 32 -s 128
+h32_label|100M|kernel|small|-F 32 -n LAMLABEL -i 1234abcd
+h32_hidden|100M|kernel|small|-F 32 -h 2048
+h32_media|100M|kernel|small|-F 32 -M 0xF0
+h32_I|100M|kernel|small|-F 32 -I
+h32_nobackup|100M|kernel|small|-F 32 -b 0
+h32_attr|100M|kernel|small|-F 32 -a
+h32_atari|100M|mtools|small|-F 32 -A
+h32_invariant|100M|kernel|small|-F 32 --invariant
+h32_big32|1G|mtools|small|-F 32
