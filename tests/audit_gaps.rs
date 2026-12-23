@@ -1,0 +1,272 @@
+//! Defects the 2026-12 audit found, each as a test that fails until the defect is
+//! fixed. Real-image defects are in `real_images.rs`.
+
+use std::io::{Cursor, Read as _, Write as _};
+
+use lamfat::{FatType, FileSystem, FormatVolumeOptions, FsOptions, StdIoWrapper};
+
+const SECTORS: u32 = 80_000;
+
+fn le16(b: &[u8], o: usize) -> usize {
+    u16::from_le_bytes([b[o], b[o + 1]]) as usize
+}
+fn le32(b: &[u8], o: usize) -> usize {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as usize
+}
+
+struct Layout {
+    first_fat: usize,
+    data: usize,
+    cluster: usize,
+    root: usize,
+    fats: usize,
+    sectors_per_fat: usize,
+}
+
+impl Layout {
+    fn of(image: &[u8]) -> Self {
+        let (spc, rsvd, fats, spf) = (
+            image[13] as usize,
+            le16(image, 14),
+            image[16] as usize,
+            le32(image, 36),
+        );
+        Self {
+            first_fat: rsvd * 512,
+            data: (rsvd + fats * spf) * 512,
+            cluster: spc * 512,
+            root: le32(image, 44),
+            fats,
+            sectors_per_fat: spf,
+        }
+    }
+    fn at(&self, c: usize) -> usize {
+        self.data + (c - 2) * self.cluster
+    }
+    fn set_fat(&self, image: &mut [u8], c: usize, v: u32) {
+        for i in 0..self.fats {
+            let o = self.first_fat + i * self.sectors_per_fat * 512 + c * 4;
+            image[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    fn entry(&self, image: &[u8], name: &[u8; 11]) -> usize {
+        let start = self.at(self.root);
+        (start..start + self.cluster)
+            .step_by(32)
+            .find(|&o| &image[o..o + 11] == name)
+            .expect("entry")
+    }
+}
+
+/// A FAT32 image with `A.BIN` holding 40 KiB (ten 4 KiB clusters' worth of 512-byte clusters, 80 of them).
+fn image_with_file() -> Vec<u8> {
+    let mut formatted = StdIoWrapper::from(Cursor::new(vec![0u8; SECTORS as usize * 512]));
+    let options = FormatVolumeOptions::new()
+        .fat_type(FatType::Fat32)
+        .bytes_per_cluster(512)
+        .total_sectors(SECTORS);
+    lamfat::format_volume(&mut formatted, options).expect("format");
+    let mut disk = formatted.into_inner();
+    {
+        let fs = FileSystem::new(&mut disk, FsOptions::new().update_accessed_date(false)).unwrap();
+        let data: Vec<u8> = (0..40 * 1024u32).map(|i| (i % 251) as u8).collect();
+        fs.root_dir()
+            .create_file("A.BIN")
+            .unwrap()
+            .write_all(&data)
+            .unwrap();
+    }
+    disk.into_inner()
+}
+
+fn read_a(image: Vec<u8>) -> std::io::Result<Vec<u8>> {
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    let mut out = Vec::new();
+    fs.root_dir()
+        .open_file("A.BIN")
+        .unwrap()
+        .read_to_end(&mut out)?;
+    Ok(out)
+}
+
+fn chain_of_a(image: &[u8], l: &Layout) -> (usize, Vec<usize>) {
+    let at = l.entry(image, b"A       BIN");
+    let mut c = le16(image, at + 26) | (le16(image, at + 20) << 16);
+    let mut chain = vec![];
+    while (2..0x0FFF_FFF7).contains(&c) {
+        chain.push(c);
+        c = le32(image, l.first_fat + c * 4) & 0x0FFF_FFFF;
+    }
+    (at, chain)
+}
+
+/// Linux answers EIO when a file's chain ends before its size. lamfat returned
+/// the bytes it had, with no error, so a caller can't tell a truncated kernel
+/// from a whole one.
+#[test]
+fn a_chain_that_ends_before_the_size_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 28..at + 32].copy_from_slice(&(80u32 * 1024).to_le_bytes());
+    let got = read_a(image);
+    assert!(
+        got.is_err(),
+        "read {} bytes of an 80 KiB file with no error",
+        got.unwrap().len()
+    );
+}
+
+/// A cluster the FAT marks bad (0x0FFFFFF7) inside a file's chain. Linux: EIO.
+/// lamfat ended the file there with no error.
+#[test]
+fn a_bad_cluster_in_the_chain_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let (_, chain) = chain_of_a(&image, &l);
+    l.set_fat(&mut image, chain[10], 0x0FFF_FFF7);
+    let got = read_a(image);
+    assert!(
+        got.is_err(),
+        "read {} bytes of a 40 KiB file with no error",
+        got.unwrap().len()
+    );
+}
+
+/// A link to a free cluster (0) inside a chain. Linux: EIO. lamfat ended the file.
+#[test]
+fn a_link_to_a_free_cluster_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let (_, chain) = chain_of_a(&image, &l);
+    l.set_fat(&mut image, chain[10], 0);
+    let got = read_a(image);
+    assert!(
+        got.is_err(),
+        "read {} bytes of a 40 KiB file with no error",
+        got.unwrap().len()
+    );
+}
+
+/// A size above zero with first cluster 0. lamfat read 0 bytes of a 1,000-byte file.
+#[test]
+fn a_size_with_no_first_cluster_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 20..at + 22].fill(0);
+    image[at + 26..at + 28].fill(0);
+    image[at + 28..at + 32].copy_from_slice(&1000u32.to_le_bytes());
+    let got = read_a(image);
+    assert!(
+        got.is_err(),
+        "read {} bytes of a 1000-byte file with no error",
+        got.unwrap().len()
+    );
+}
+
+fn names_in_root(image: Vec<u8>, strict: bool) -> Result<Vec<String>, String> {
+    let fs = FileSystem::new(
+        StdIoWrapper::from(Cursor::new(image)),
+        FsOptions::new().strict(strict),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let names = fs
+        .root_dir()
+        .iter()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    Ok(names)
+}
+
+/// A short name is OEM bytes. 0x82 is `é` in code page 437, the default Linux and
+/// Windows (US) use; mtools writes such names, and so do some cameras. lamfat
+/// showed U+FFFD, so two different names could look the same.
+#[test]
+fn a_short_name_with_oem_bytes_is_decoded_as_code_page_437() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at..at + 11].copy_from_slice(b"CAF\x82    TXT");
+    let names = names_in_root(image.clone(), false).unwrap();
+    assert!(names.iter().any(|n| n == "CAF\u{e9}.TXT"), "{names:?}");
+    image[at..at + 11].copy_from_slice(b"\x8e\x99\x9a    BIN");
+    let names = names_in_root(image, false).unwrap();
+    assert!(
+        names.iter().any(|n| n == "\u{c4}\u{d6}\u{dc}.BIN"),
+        "{names:?}"
+    );
+}
+
+/// A volume label of eleven NUL bytes (Atari's mkfs writes it) comes back as
+/// eleven NUL characters, so a caller sees a label that isn't empty.
+#[test]
+fn a_label_of_nul_bytes_is_empty() {
+    let mut image = image_with_file();
+    image[71..82].fill(0);
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    assert!(
+        fs.volume_label().chars().all(|c| c != '\0'),
+        "{:?}",
+        fs.volume_label()
+    );
+}
+
+fn lfn_checksum(short: &[u8; 11]) -> u8 {
+    short.iter().fold(0u8, |s, &b| {
+        ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(b)
+    })
+}
+
+/// The name in a long-name entry ends at the first 0x0000; what follows is
+/// padding (0xFFFF by the specification) and may hold anything. Linux stops at
+/// the terminator. lamfat took the units after it.
+#[test]
+fn a_long_name_ends_at_its_terminator() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    let short = *b"JUNK~1  TXT";
+    let mut lfn = [0u8; 32];
+    lfn[0] = 0x41;
+    lfn[11] = 0x0F;
+    lfn[13] = lfn_checksum(&short);
+    let mut units: Vec<u16> = "junk.txt".encode_utf16().collect();
+    units.push(0);
+    units.resize(13, 0x1234);
+    let slots = [1usize, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+    for (u, o) in units.iter().zip(slots) {
+        lfn[o..o + 2].copy_from_slice(&u.to_le_bytes());
+    }
+    let mut entry = [0u8; 32];
+    entry.copy_from_slice(&image[at..at + 32]);
+    entry[..11].copy_from_slice(&short);
+    // Put the long-name entry where A.BIN's entry was, and the new short entry after it.
+    image[at..at + 32].copy_from_slice(&lfn);
+    image[at + 32..at + 64].copy_from_slice(&entry);
+    let names = names_in_root(image, false).unwrap();
+    assert!(names.iter().any(|n| n == "junk.txt"), "{names:?}");
+}
+
+/// A FAT32 volume whose FSInfo sector number is 0 or 0xFFFF (no FSInfo). Linux
+/// mounts it and ignores the free count. lamfat's lenient mode refuses it, so
+/// LamBoot (which asks for lenient parsing) can't read it.
+#[test]
+fn a_fat32_volume_without_an_fsinfo_sector_mounts_when_not_strict() {
+    for sector in [0u16, 0xFFFF] {
+        let mut image = image_with_file();
+        image[48..50].copy_from_slice(&sector.to_le_bytes());
+        let names = names_in_root(image, false);
+        assert!(names.is_ok(), "FSInfo sector {sector:#x}: {names:?}");
+    }
+}
+
+/// An FSInfo sector whose signatures are wrong, same situation.
+#[test]
+fn a_fat32_volume_with_a_damaged_fsinfo_mounts_when_not_strict() {
+    let mut image = image_with_file();
+    let fsinfo = le16(&image, 48) * 512;
+    image[fsinfo..fsinfo + 4].fill(0);
+    let names = names_in_root(image, false);
+    assert!(names.is_ok(), "{names:?}");
+}
