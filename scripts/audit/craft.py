@@ -237,6 +237,14 @@ def apply(fat, name):
         fat.append_entries(entry_with_file(fat, "SURR~1", "TXT", big, lfn="a\ud800b.txt"))
     elif name == "lfn_pair":
         fat.append_entries(entry_with_file(fat, "EMOJI~1", "TXT", big, lfn="\U0001F600 pair.txt"))
+    elif name == "chain_fragmented":
+        n = 60
+        cl = fat.free(n * 3)[::3][:n][::-1]
+        data = bytes(i % 251 for i in range(n * fat.cbytes))
+        for i, c in enumerate(cl):
+            fat.put(c, cl[i + 1] if i + 1 < n else fat.eoc())
+            fat.wr(fat.coff(c), data[i * fat.cbytes:(i + 1) * fat.cbytes])
+        fat.append_entries([sfn("FRAGMENT", "BIN", cl=cl[0], size=len(data) - 77)])
     elif name == "lfn_zero_pad":
         short = sfn("ZEROPD~1", "TXT", cl=fat.alloc(big)[0], size=len(big))
         e = lfn_entries("pad.txt", short[:11], junk_after_term=True)
