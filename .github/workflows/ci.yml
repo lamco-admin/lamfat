@@ -1,7 +1,7 @@
-# lamfat CI — Tier 1 (baseline gate) + Tier 2 (MSRV / no_std / supply-chain).
-# Per Lamco Crate Standards (projects/lamco-rust-crates/docs/STANDARDS.md §3.4, §14).
-# lamfat is a faithful republish of fatfs (no_std FAT12/16/32); the no-std job is
-# load-bearing — a stray std:: path must fail to compile.
+# lamfat CI: the baseline gate (fmt, clippy, tests, docs) plus MSRV, no_std,
+# fuzz-smoke and supply-chain jobs.
+# lamfat is a maintained fork of fatfs (no_std FAT12/16/32). The no-std job is
+# load-bearing: A stray std:: path must fail to compile.
 
 name: CI
 
