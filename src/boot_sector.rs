@@ -166,7 +166,7 @@ impl BiosParameterBlock {
         Ok(())
     }
 
-    fn validate_reserved_sectors<E: IoError>(&self) -> Result<(), Error<E>> {
+    fn validate_reserved_sectors<E: IoError>(&self, strict: bool) -> Result<(), Error<E>> {
         let is_fat32 = self.is_fat32();
         if self.reserved_sectors < 1 {
             error!(
@@ -189,7 +189,9 @@ impl BiosParameterBlock {
             );
             return Err(Error::CorruptedFileSystem);
         }
-        if is_fat32 && self.fs_info_sector >= self.reserved_sectors {
+        // Lenient mode ignores an FSInfo sector it can't use, so where it points is
+        // checked when it's read, not here.
+        if strict && is_fat32 && self.fs_info_sector >= self.reserved_sectors {
             error!(
                 "Invalid BPB: expected FSInfo sector to be in the reserved region (sector < {}) but got sector {}",
                 self.reserved_sectors, self.fs_info_sector
@@ -329,7 +331,7 @@ impl BiosParameterBlock {
         Ok(())
     }
 
-    fn validate<E: IoError>(&self) -> Result<(), Error<E>> {
+    fn validate<E: IoError>(&self, strict: bool) -> Result<(), Error<E>> {
         if self.fs_version != 0 {
             error!(
                 "Unsupported filesystem version: expected 0 but got {}",
@@ -339,7 +341,7 @@ impl BiosParameterBlock {
         }
         self.validate_bytes_per_sector()?;
         self.validate_sectors_per_cluster()?;
-        self.validate_reserved_sectors()?;
+        self.validate_reserved_sectors(strict)?;
         self.validate_fats()?;
         self.validate_root_entries()?;
         self.validate_total_sectors()?;
@@ -516,7 +518,7 @@ impl BootSector {
                 self.bootjmp[0]
             );
         }
-        self.bpb.validate()?;
+        self.bpb.validate(strict)?;
         Ok(())
     }
 }

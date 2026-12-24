@@ -349,3 +349,54 @@ fn a_fat32_volume_with_a_damaged_fsinfo_mounts_when_not_strict() {
     let names = names_in_root(image, false);
     assert!(names.is_ok(), "{names:?}");
 }
+
+/// Strict mode still refuses the same volumes.
+#[test]
+fn a_fat32_volume_without_a_usable_fsinfo_sector_is_refused_when_strict() {
+    for sector in [0u16, 0xFFFF] {
+        let mut image = image_with_file();
+        image[48..50].copy_from_slice(&sector.to_le_bytes());
+        assert!(
+            names_in_root(image, true).is_err(),
+            "FSInfo sector {sector:#x}"
+        );
+    }
+    let mut image = image_with_file();
+    let fsinfo = le16(&image, 48) * 512;
+    image[fsinfo..fsinfo + 4].fill(0);
+    assert!(names_in_root(image, true).is_err());
+}
+
+/// Writing to a volume with no FSInfo sector must not write one: The BPB says
+/// sector 0 or 0xFFFF, and sector 0 is the boot sector.
+#[test]
+fn writing_to_a_volume_without_fsinfo_leaves_the_boot_sector_alone() {
+    for sector in [0u16, 0xFFFF] {
+        let mut image = image_with_file();
+        image[48..50].copy_from_slice(&sector.to_le_bytes());
+        let boot_before = image[..512].to_vec();
+        let mut disk = Cursor::new(image);
+        {
+            let fs = FileSystem::new(&mut disk, FsOptions::new().strict(false)).unwrap();
+            let mut file = fs.root_dir().create_file("NEW.BIN").unwrap();
+            file.write_all(&[7u8; 3000]).unwrap();
+            drop(file);
+            assert!(fs.stats().is_ok());
+            fs.unmount().unwrap();
+        }
+        let image = disk.into_inner();
+        assert_eq!(&image[..512], &boot_before[..], "FSInfo sector {sector:#x}");
+        let fs = FileSystem::new(
+            StdIoWrapper::from(Cursor::new(image)),
+            FsOptions::new().strict(false),
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        fs.root_dir()
+            .open_file("NEW.BIN")
+            .unwrap()
+            .read_to_end(&mut out)
+            .unwrap();
+        assert_eq!(out, vec![7u8; 3000]);
+    }
+}

@@ -133,6 +133,10 @@ struct FsInfoSector {
     free_cluster_count: Option<u32>,
     next_free_cluster: Option<u32>,
     dirty: bool,
+    // False when lenient mode found no usable sector: The statistics are then unknown
+    // and nothing may be written back, since the BPB's sector number may be 0, which
+    // is the boot sector.
+    present: bool,
 }
 
 impl FsInfoSector {
@@ -178,6 +182,7 @@ impl FsInfoSector {
             free_cluster_count,
             next_free_cluster,
             dirty: false,
+            present: true,
         })
     }
 
@@ -290,6 +295,10 @@ impl<TP: TimeProvider, OCC: OemCpConverter> FsOptions<TP, OCC> {
     }
 
     /// If enabled more validations are performed to check if file-system is conforming to specification.
+    ///
+    /// With strict off (as LamBoot mounts), a missing or damaged FSInfo sector is a warning and the
+    /// free cluster count is ignored; a writer then never writes the sector back. With it on, such a
+    /// volume is refused with `Error::CorruptedFileSystem`.
     pub fn strict(self, strict: bool) -> Self {
         Self {
             update_accessed_date: self.update_accessed_date,
@@ -404,10 +413,7 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
 
         // read FSInfo sector if this is FAT32
         let mut fs_info = if fat_type == FatType::Fat32 {
-            disk.seek(SeekFrom::Start(
-                bpb.bytes_from_sectors(bpb.fs_info_sector()),
-            ))?;
-            FsInfoSector::deserialize(&mut disk)?
+            Self::read_fs_info(&mut disk, &bpb, options.strict)?
         } else {
             FsInfoSector::default()
         };
@@ -434,6 +440,30 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
             fs_info: RefCell::new(fs_info),
             current_status_flags: Cell::new(status_flags),
         })
+    }
+
+    /// Strict mode refuses a volume whose FSInfo sector is missing or damaged. Lenient mode
+    /// warns and goes without the free count, which is only a hint: Linux mounts these
+    /// volumes the same way, and a boot-time reader has no use for the statistics.
+    fn read_fs_info(
+        disk: &mut IO,
+        bpb: &BiosParameterBlock,
+        strict: bool,
+    ) -> Result<FsInfoSector, Error<IO::Error>> {
+        let sector = bpb.fs_info_sector();
+        let usable = sector != 0 && sector != 0xFFFF && sector < u32::from(bpb.reserved_sectors);
+        if !usable && !strict {
+            warn!("no usable FSInfo sector (sector {}), ignoring it", sector);
+            return Ok(FsInfoSector::default());
+        }
+        disk.seek(SeekFrom::Start(bpb.bytes_from_sectors(sector)))?;
+        match FsInfoSector::deserialize(disk) {
+            Err(Error::CorruptedFileSystem) if !strict => {
+                warn!("damaged FSInfo sector (sector {}), ignoring it", sector);
+                Ok(FsInfoSector::default())
+            }
+            other => other,
+        }
     }
 
     /// Returns a type of File Allocation Table (FAT) used by this filesystem.
@@ -621,7 +651,10 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
 
     fn flush_fs_info(&self) -> Result<(), Error<IO::Error>> {
         let mut fs_info = self.fs_info.borrow_mut();
-        if self.fat_type == FatType::Fat32 && fs_info.dirty {
+        if self.fat_type == FatType::Fat32 && fs_info.dirty && !fs_info.present {
+            // Nothing to write back to: The sector was missing or damaged at mount.
+            fs_info.dirty = false;
+        } else if self.fat_type == FatType::Fat32 && fs_info.dirty {
             let mut disk = self.disk.borrow_mut();
             let fs_info_sector_offset = self.offset_from_sector(u32::from(self.bpb.fs_info_sector));
             disk.seek(SeekFrom::Start(fs_info_sector_offset))?;
@@ -1319,6 +1352,7 @@ pub fn format_volume<S: ReadWriteSeek>(
             free_cluster_count: Some(free_cluster_count),
             next_free_cluster: Some(root_dir_first_cluster + 1),
             dirty: false,
+            present: true,
         };
         storage.seek(SeekFrom::Start(
             bpb.bytes_from_sectors(bpb.fs_info_sector()),
