@@ -16,7 +16,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! lamfat = "0.4"
+//! lamfat = "0.5"
 //! ```
 //!
 //! # Examples

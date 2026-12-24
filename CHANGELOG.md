@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 This release is a 0.5.0, not a 0.4.4. `FatType` and `Extent` become
 `#[non_exhaustive]`, which breaks a `match` on `FatType` without a wildcard arm
 and any struct expression that builds an `Extent`, and `File::read` now returns
@@ -159,6 +161,11 @@ code change from callers that already handle `Error`.
 - `README.md`, `PROVENANCE.md`, `NOTICE` and the package description call lamfat
   a maintained fork of rust-fatfs and list the changes made to the source. The
   README states what the writer does and doesn't guarantee after a power cut.
+- The crate's `homepage` is the lamfat page on lamco.ai, not the LamBoot product
+  page.
+- `examples/audit_fat.rs`, the tool `scripts/real-images` uses, stays in the
+  repository and no longer ships in the published package. The `cat`, `ls`,
+  `mkfatfs` and `write` examples still do.
 
 ### Added
 
@@ -216,3 +223,9 @@ code change from callers that already handle `Error`.
 
 See [`PROVENANCE.md`](PROVENANCE.md) for the exact upstream commit and the full
 list of changes from upstream.
+
+[Unreleased]: https://github.com/lamco-admin/lamfat/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/lamco-admin/lamfat/compare/v0.4.3...v0.5.0
+[0.4.3]: https://github.com/lamco-admin/lamfat/compare/v0.4.2...v0.4.3
+[0.4.2]: https://github.com/lamco-admin/lamfat/compare/v0.4.0...v0.4.2
+[0.4.0]: https://github.com/lamco-admin/lamfat/releases/tag/v0.4.0

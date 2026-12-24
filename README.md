@@ -4,7 +4,7 @@
 [![Docs.rs](https://docs.rs/lamfat/badge.svg)](https://docs.rs/lamfat)
 [![CI](https://github.com/lamco-admin/lamfat/actions/workflows/ci.yml/badge.svg)](https://github.com/lamco-admin/lamfat/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/lamco-admin/lamfat/blob/main/LICENSE-MIT)
-[![Website](https://img.shields.io/badge/website-lamco.ai-blue.svg)](https://lamco.ai/products/lamboot/)
+[![Website](https://img.shields.io/badge/website-lamco.ai-blue.svg)](https://lamco.ai/open-source/lamboot-filesystems/lamfat/)
 
 A `no_std` FAT12/16/32 filesystem library that reads and writes, for embedded and
 UEFI-bootloader contexts that need to read a kernel, or change files, on a FAT
@@ -16,7 +16,7 @@ Maintained fork of [rafalh/rust-fatfs](https://github.com/rafalh/rust-fatfs).
 See [`PROVENANCE.md`](https://github.com/lamco-admin/lamfat/blob/main/PROVENANCE.md)
 for the exact upstream commit and the full list of changes from upstream.
 
-- **Website:** [LamBoot](https://lamco.ai/products/lamboot/), the bootloader lamfat is published for
+- **Website:** [lamfat](https://lamco.ai/open-source/lamboot-filesystems/lamfat/), and [LamBoot](https://lamco.ai/products/lamboot/), the bootloader it is published for
 - **Documentation:** [docs.rs/lamfat](https://docs.rs/lamfat) and the [LamBoot docs](https://lamco.ai/products/lamboot/docs/)
 - **Repository:** [github.com/lamco-admin/lamfat](https://github.com/lamco-admin/lamfat)
 - **Company:** [Lamco Development LLC](https://lamco.ai/)
@@ -152,6 +152,13 @@ LamBoot's fallback readers, is unaffected.
 
 ```sh
 cargo add lamfat
+```
+
+or in `Cargo.toml`:
+
+```toml
+[dependencies]
+lamfat = "0.5"
 ```
 
 ## Usage sketch
