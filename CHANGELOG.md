@@ -50,6 +50,11 @@ code change from callers that already handle `Error`.
   the free count unknown. Linux does the same. Strict mode refuses these volumes as
   before, and a writer never writes FSInfo back on a volume that had none, since the
   BPB's sector number may be 0, the boot sector.
+- `File::extents` ends with an `Err(Error::CorruptedFileSystem)` item when the
+  cluster chain ends, links to a free or bad cluster, before the file's size. It
+  ended the list there with no error, so a caller mapping a file's clusters got a
+  short map. A file that ends exactly at its chain's end and a zero-size file
+  still yield no error.
 
 - A file whose name starts with a multi-byte character (`é.txt`, `日本語.txt`)
   or is empty aborted `create_file`: Short-name generation sliced the name at

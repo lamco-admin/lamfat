@@ -102,7 +102,8 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
     /// Get the extents of a file on disk.
     ///
     /// This returns an iterator over the byte ranges on-disk occupied by
-    /// this file.
+    /// this file. If the cluster chain ends before the file's size, the last item is
+    /// [`Error::CorruptedFileSystem`].
     pub fn extents(&mut self) -> impl Iterator<Item = Result<Extent, Error<IO::Error>>> + 'a {
         let fs = self.fs;
         let cluster_size = fs.cluster_size();
@@ -113,19 +114,27 @@ impl<'a, IO: ReadWriteSeek, TP, OCC> File<'a, IO, TP, OCC> {
             return None.into_iter().flatten();
         };
 
+        // The trailing `None` marks the end of the chain, where bytes still owed
+        // mean the chain is shorter than the size.
         Some(
             core::iter::once(Ok(first))
                 .chain(fs.cluster_iter(first))
-                .map(move |cluster_err| match cluster_err {
-                    Ok(cluster) => {
+                .map(Some)
+                .chain(core::iter::once(None))
+                .filter_map(move |cluster_err| match cluster_err {
+                    Some(Ok(cluster)) => {
                         let size = cluster_size.min(bytes_left);
                         bytes_left -= size;
-                        Ok(Extent {
-                            offset: fs.offset_from_cluster(cluster)?,
-                            size,
-                        })
+                        Some(
+                            fs.offset_from_cluster(cluster)
+                                .map(|offset| Extent { offset, size }),
+                        )
                     }
-                    Err(e) => Err(e),
+                    Some(Err(e)) => {
+                        bytes_left = 0;
+                        Some(Err(e))
+                    }
+                    None => (bytes_left > 0).then_some(Err(Error::CorruptedFileSystem)),
                 }),
         )
         .into_iter()

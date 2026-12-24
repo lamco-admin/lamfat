@@ -421,3 +421,79 @@ fn writing_to_a_volume_without_fsinfo_leaves_the_boot_sector_alone() {
         assert_eq!(out, vec![7u8; 3000]);
     }
 }
+
+fn extents_of_a(image: Vec<u8>) -> Vec<Result<lamfat::Extent, lamfat::Error<std::io::Error>>> {
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+    file.extents().collect()
+}
+
+/// `File::extents` ended its list at the chain's end with no error, so a caller
+/// that maps a kernel's clusters got a short map and no sign of it.
+#[test]
+fn extents_of_a_chain_that_ends_before_the_size_end_in_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 28..at + 32].copy_from_slice(&(80u32 * 1024).to_le_bytes());
+    let got = extents_of_a(image);
+    assert_eq!(got.len(), 81, "80 extents then the error");
+    assert!(got[..80].iter().all(Result::is_ok));
+    assert!(matches!(got[80], Err(lamfat::Error::CorruptedFileSystem)));
+}
+
+#[test]
+fn extents_of_a_chain_broken_by_a_free_cluster_end_in_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let (_, chain) = chain_of_a(&image, &l);
+    l.set_fat(&mut image, chain[10], 0);
+    let got = extents_of_a(image);
+    assert_eq!(got.len(), 12, "eleven extents then the error");
+    assert!(got[..11].iter().all(Result::is_ok));
+    assert!(matches!(got[11], Err(lamfat::Error::CorruptedFileSystem)));
+}
+
+#[test]
+fn extents_of_a_chain_broken_by_a_bad_cluster_end_in_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let (_, chain) = chain_of_a(&image, &l);
+    l.set_fat(&mut image, chain[10], 0x0FFF_FFF7);
+    let got = extents_of_a(image);
+    assert_eq!(got.len(), 12, "eleven extents then the error");
+    assert!(got[..11].iter().all(Result::is_ok));
+    assert!(matches!(got[11], Err(lamfat::Error::CorruptedFileSystem)));
+}
+
+#[test]
+fn extents_of_an_intact_file_cover_its_size_with_no_error() {
+    let got = extents_of_a(image_with_file());
+    assert_eq!(got.len(), 80);
+    let total: u32 = got.iter().map(|e| e.as_ref().unwrap().size).sum();
+    assert_eq!(total, 40 * 1024);
+}
+
+#[test]
+fn extents_of_a_file_that_ends_exactly_at_the_chain_end_have_no_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 28..at + 32].copy_from_slice(&(79u32 * 512 + 1).to_le_bytes());
+    let got = extents_of_a(image);
+    assert_eq!(got.len(), 80);
+    assert!(got.iter().all(Result::is_ok));
+    assert_eq!(got[79].as_ref().unwrap().size, 1);
+}
+
+#[test]
+fn extents_of_a_zero_size_file_are_empty() {
+    let mut formatted = StdIoWrapper::from(Cursor::new(vec![0u8; SECTORS as usize * 512]));
+    let options = FormatVolumeOptions::new()
+        .fat_type(FatType::Fat32)
+        .total_sectors(SECTORS);
+    lamfat::format_volume(&mut formatted, options).unwrap();
+    let fs = FileSystem::new(formatted, FsOptions::new()).unwrap();
+    let mut file = fs.root_dir().create_file("A.BIN").unwrap();
+    assert_eq!(file.extents().count(), 0);
+}
