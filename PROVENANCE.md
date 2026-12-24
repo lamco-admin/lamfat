@@ -59,6 +59,12 @@ Source-logic changes (each is a commit in this repository, and the
 - Appending to a chain whose last cluster is marked free is refused.
 - Write order in `remove`, directory growth and `rename` is chosen so a power cut
   loses less (see "Crash safety" in the README).
+- A file whose chain can't hold its size is an error from `read`, `seek` and
+  `write`, not a short read. Short names decode as code page 437, and the NT case
+  flags lower the decoded characters. Paths resolve with a loop. A long name ends
+  at its first 0x0000, a label of NULs and spaces is empty, and with `strict(false)`
+  a missing FSInfo sector is a warning. `FatType` and `Extent` are
+  `#[non_exhaustive]`.
 
 Upstream pull requests whose ideas informed these changes, with the code written
 here independently: rafalh/rust-fatfs 121 (update `..` when moving a directory,

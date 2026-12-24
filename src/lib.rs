@@ -1,4 +1,13 @@
-//! A FAT filesystem library implemented in Rust.
+//! A `no_std` FAT12/16/32 filesystem library implemented in Rust.
+//!
+//! It reads and writes. The reader is the part checked against Linux's vfat driver
+//! on real volumes, and a volume it can't read exactly is refused with
+//! [`Error::CorruptedFileSystem`], never read short: A file whose cluster chain
+//! can't hold its size is an error from `read`, `seek` and `write`. Short names
+//! decode as code page 437 (supply an [`OemCpConverter`] for another), and with
+//! `FsOptions::strict(false)` a missing FSInfo sector is a warning. A directory
+//! entry can name one of its own ancestors, so a recursive walker must bound its
+//! depth. The README lists what is read, refused and not checked.
 //!
 //! # Usage
 //!

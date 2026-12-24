@@ -7,7 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release is a 0.5.0, not a 0.4.4. `FatType` and `Extent` become
+`#[non_exhaustive]`, which breaks a `match` on `FatType` without a wildcard arm
+and any struct expression that builds an `Extent`, and `File::read` now returns
+`Error::CorruptedFileSystem` where it returned a short count. Below 1.0 a
+breaking change takes the minor number. `cargo semver-checks` against 0.4.3 reports
+only the two `non_exhaustive` lints for the API. The behavior changes below need no
+code change from callers that already handle `Error`.
+
+### Breaking
+
+- `FatType` and `Extent` are `#[non_exhaustive]`, as `Error`, `Date`, `Time` and
+  `DateTime` already were. Add a `_` arm to a `match` on `FatType`. An `Extent` can
+  only come from `File::extents`, and the two public fields still read the same.
+  `SeekFrom` mirrors `std::io::SeekFrom` and stays exhaustive.
+- `File::read` returns `Error::CorruptedFileSystem` when a file's cluster chain
+  can't hold its size: The chain ends early, links to a free cluster or a bad one
+  (0xFF7, 0xFFF7, 0x0FFFFFF7), or the file has a size and no first cluster. It
+  returned the bytes before the break and `Ok`, so a truncated file read as a
+  shorter, whole one. Linux answers EIO. `seek` to a position the chain can't
+  reach and `write` over such a break return the same error. Directories have no
+  size and still end at the end of their chain.
+
 ### Fixed
+
+- Short names with bytes above 0x7F decode through code page 437, the page Linux
+  defaults to, in `LossyOemCpConverter`. They showed U+FFFD, so two names could
+  look the same and a lookup by the real name failed (mtools writes `CAF\x82.TXT`
+  for `café.txt`). The NT case flags now lower the decoded characters, not the
+  bytes, so a name mtools stores as 0x90 with the flag shows as `é`. Encoding stays
+  ASCII only, and other code pages stay on the `OemCpConverter` hook.
+- A path of a few hundred components overflowed the 128 KiB stack UEFI firmware
+  commonly gives an application, and a stack overflow aborts the process. `open_dir`,
+  `open_file`, `create_file`, `create_dir`, `remove` and `rename` walk the path
+  with a loop, so stack use no longer grows with the component count.
+- A long name ends at its first 0x0000. The units after the terminator are padding
+  and aren't always 0xFFFF; they were taken as part of the name.
+- A volume label of only NUL or space bytes is empty. Atari's `mkfs.fat -A` writes
+  eleven NULs, which read back as a label of eleven NUL characters.
+- With `strict(false)`, a FAT32 volume with a missing FSInfo sector (sector 0 or
+  0xFFFF, or one past the reserved area) or a damaged one mounts with a warning and
+  the free count unknown. Linux does the same. Strict mode refuses these volumes as
+  before, and a writer never writes FSInfo back on a volume that had none, since the
+  BPB's sector number may be 0, the boot sector.
 
 - A file whose name starts with a multi-byte character (`é.txt`, `日本語.txt`)
   or is empty aborted `create_file`: Short-name generation sliced the name at
@@ -103,12 +145,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README says what the reader reads, refuses and doesn't check, with a
+  "Checked against" table of the real-image results, and says a recursive walker
+  must bound its depth because an entry can name an ancestor. It drops the
+  `partition` example (there isn't one), lists all five `log_level_*` features, and
+  says `std` is on by default. It no longer implies LamBoot writes through lamfat:
+  LamBoot uses the reader as a fallback.
 - `README.md`, `PROVENANCE.md`, `NOTICE` and the package description call lamfat
   a maintained fork of rust-fatfs and list the changes made to the source. The
   README states what the writer does and doesn't guarantee after a power cut.
 
 ### Added
 
+- `scripts/real-images`, the by-hand check that builds volumes with `mkfs.fat`,
+  fills them through the kernel or mtools, and compares lamfat with Linux's vfat
+  driver entry by entry. It needs root, mtools and dosfstools, and isn't a CI job.
+  The `audit_fat` example, the `real_images`, `audit_gaps`, `audit_hostile` and
+  `audit_stack` tests, and `tests/non_exhaustive_enums.rs` go with it. No fixture
+  images are added.
 - `#![forbid(unsafe_code)]`, fuzz targets for the read path and for create,
   write, truncate, rename and remove, and CI that runs them weekly and denies
   `unwrap`, `expect`, `panic!`, `todo!` and `unreachable!` in library code.
