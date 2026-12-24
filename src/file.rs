@@ -311,6 +311,9 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
         trace!("File::read");
         self.check_unsized_stream_is_bounded()?;
+        if self.bytes_left_in_file() == Some(0) {
+            return Ok(0);
+        }
         let cluster_size = self.fs.cluster_size();
         let current_cluster_opt = if self.offset % cluster_size == 0 {
             // next cluster
@@ -329,6 +332,12 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Read for File<'_, IO, TP, OCC> {
             self.current_cluster
         };
         let Some(current_cluster) = current_cluster_opt else {
+            // A stream with a size and bytes left must have clusters to hold them. The
+            // chain ended, hit a free or bad cluster, or never started: Returning a
+            // short count would let a caller take a truncated file for a whole one.
+            if self.size().is_some() {
+                return Err(Error::CorruptedFileSystem);
+            }
             return Ok(0);
         };
 
@@ -413,6 +422,10 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC> Write for File<'_, IO, TP, OCC> {
             };
             if let Some(n) = next_cluster {
                 n
+            } else if self.bytes_left_in_file().is_some_and(|left| left > 0) {
+                // Linking a new cluster here would hide a break in the chain that the
+                // size says holds data.
+                return Err(Error::CorruptedFileSystem);
             } else {
                 // end of chain reached - allocate new cluster
                 let new_cluster = self.fs.alloc_cluster(self.current_cluster, self.is_dir())?;
@@ -526,6 +539,9 @@ impl<IO: ReadWriteSeek, TP, OCC> Seek for File<'_, IO, TP, OCC> {
             for i in 0..clusters_to_skip {
                 cluster = if let Some(r) = iter.next() {
                     r?
+                } else if size_opt.is_some() {
+                    // The size says the data is there and the chain says it isn't.
+                    return Err(Error::CorruptedFileSystem);
                 } else {
                     // cluster chain ends before the new position - seek to the end of the last cluster
                     new_offset = self.fs.bytes_from_clusters(i + 1) as u32;
@@ -533,6 +549,9 @@ impl<IO: ReadWriteSeek, TP, OCC> Seek for File<'_, IO, TP, OCC> {
                 };
             }
             Some(cluster)
+        } else if size_opt.is_some() {
+            // A size above zero with no first cluster: The data the size promises is missing.
+            return Err(Error::CorruptedFileSystem);
         } else {
             // empty file - always seek to 0
             new_offset = 0;

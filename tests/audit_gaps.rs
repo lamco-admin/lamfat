@@ -1,7 +1,7 @@
 //! Defects the 2026-12 audit found, each as a test that fails until the defect is
 //! fixed. Real-image defects are in `real_images.rs`.
 
-use std::io::{Cursor, Read as _, Write as _};
+use std::io::{Cursor, Read as _, Seek as _, SeekFrom, Write as _};
 
 use lamfat::{FatType, FileSystem, FormatVolumeOptions, FsOptions, StdIoWrapper};
 
@@ -163,6 +163,67 @@ fn a_size_with_no_first_cluster_is_an_error() {
         "read {} bytes of a 1000-byte file with no error",
         got.unwrap().len()
     );
+}
+
+/// Seeking inside the size but past a chain that stopped is the same break, and
+/// returning a position short of the one asked for hid it.
+#[test]
+fn a_seek_past_the_end_of_a_short_chain_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 28..at + 32].copy_from_slice(&(80u32 * 1024).to_le_bytes());
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    for pos in [SeekFrom::Start(60 * 1024), SeekFrom::End(0)] {
+        let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+        assert!(file.seek(pos).is_err(), "{pos:?}");
+    }
+    let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+    assert_eq!(file.seek(SeekFrom::Start(40 * 1024)).unwrap(), 40 * 1024);
+}
+
+/// A size with no first cluster can't be seeked into either.
+#[test]
+fn a_seek_into_a_size_with_no_first_cluster_is_an_error() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at + 20..at + 22].fill(0);
+    image[at + 26..at + 28].fill(0);
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+    assert!(file.seek(SeekFrom::Start(100)).is_err());
+}
+
+/// A write that follows a broken chain must not link a new cluster over the break.
+#[test]
+fn a_write_after_a_broken_link_is_an_error_and_leaves_the_fat_alone() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let (_, chain) = chain_of_a(&image, &l);
+    l.set_fat(&mut image, chain[10], 0x0FFF_FFF7);
+    let mut disk = Cursor::new(image);
+    {
+        let fs = FileSystem::new(&mut disk, FsOptions::new()).unwrap();
+        let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+        file.seek(SeekFrom::Start(11 * 512)).unwrap();
+        assert!(file.write_all(&[1u8; 512]).is_err());
+    }
+    let image = disk.into_inner();
+    assert_eq!(le32(&image, l.first_fat + chain[10] * 4), 0x0FFF_FFF7);
+}
+
+/// Reading the whole of an intact file still ends with a zero-byte read, not an error.
+#[test]
+fn an_intact_file_reads_to_its_end_and_then_returns_zero() {
+    let image = image_with_file();
+    let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+    let mut file = fs.root_dir().open_file("A.BIN").unwrap();
+    let mut all = Vec::new();
+    file.read_to_end(&mut all).unwrap();
+    assert_eq!(all.len(), 40 * 1024);
+    assert_eq!(file.read(&mut [0u8; 16]).unwrap(), 0);
+    assert_eq!(file.read(&mut [0u8; 16]).unwrap(), 0);
 }
 
 fn names_in_root(image: Vec<u8>, strict: bool) -> Result<Vec<String>, String> {
