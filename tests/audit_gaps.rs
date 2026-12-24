@@ -273,6 +273,24 @@ fn a_label_of_nul_bytes_is_empty() {
     );
 }
 
+/// Only a label with nothing in it is empty: Spaces and NULs alone, and nothing
+/// else changes (a real label keeps its text, and its trailing padding goes).
+#[test]
+fn a_label_of_spaces_is_empty_and_a_real_label_is_kept() {
+    for (bytes, want) in [
+        (*b"           ", ""),
+        (*b"\0          ", ""),
+        (*b"LAMLABEL   ", "LAMLABEL"),
+        (*b"MY DISK\0\0\0\0", "MY DISK\0\0\0\0"),
+    ] {
+        let mut image = image_with_file();
+        image[71..82].copy_from_slice(&bytes);
+        let fs = FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+        assert_eq!(fs.volume_label(), want, "{bytes:?}");
+        assert_eq!(fs.volume_label_as_bytes().is_empty(), want.is_empty());
+    }
+}
+
 fn lfn_checksum(short: &[u8; 11]) -> u8 {
     short.iter().fold(0u8, |s, &b| {
         ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(b)

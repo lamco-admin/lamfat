@@ -452,12 +452,7 @@ impl<IO: Read + Write + Seek, TP, OCC> FileSystem<IO, TP, OCC> {
     /// Note: This function returns label stored in the BPB block. Use `read_volume_label_from_root_dir_as_bytes` to
     /// read label from the root directory.
     pub fn volume_label_as_bytes(&self) -> &[u8] {
-        let full_label_slice = &self.bpb.volume_label;
-        let len = full_label_slice
-            .iter()
-            .rposition(|b| *b != SFN_PADDING)
-            .map_or(0, |p| p + 1);
-        &full_label_slice[..len]
+        trim_label_padding(&self.bpb.volume_label)
     }
 
     fn offset_from_sector(&self, sector: u32) -> u64 {
@@ -713,11 +708,7 @@ impl<IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> FileSystem<IO, TP
         let volume_label_opt = self.read_volume_label_from_root_dir_as_bytes()?;
         volume_label_opt.map_or(Ok(None), |volume_label| {
             // Strip label padding
-            let len = volume_label
-                .iter()
-                .rposition(|b| *b != SFN_PADDING)
-                .map_or(0, |p| p + 1);
-            let label_slice = &volume_label[..len];
+            let label_slice = trim_label_padding(&volume_label);
             // Decode volume label from OEM codepage
             let volume_label_iter = label_slice.iter().copied();
             let char_iter = volume_label_iter.map(|c| self.options.oem_cp_converter.decode(c));
@@ -931,6 +922,20 @@ impl<B, S: IoBase> Seek for DiskSlice<B, S> {
             Err(Error::InvalidInput)
         }
     }
+}
+
+/// Strips a label's trailing spaces. A label of nothing but spaces and NULs is empty:
+/// Atari's mkfs writes eleven NULs for "no label", and a caller that tests for an
+/// empty label would otherwise see eleven NUL characters.
+fn trim_label_padding(label: &[u8]) -> &[u8] {
+    if label.iter().all(|&b| b == 0 || b == SFN_PADDING) {
+        return &[];
+    }
+    let len = label
+        .iter()
+        .rposition(|b| *b != SFN_PADDING)
+        .map_or(0, |p| p + 1);
+    &label[..len]
 }
 
 /// An OEM code page encoder/decoder.
