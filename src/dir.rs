@@ -218,6 +218,23 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         }
     }
 
+    /// Walks every component of `path` but the last and returns that directory with the
+    /// last name. A loop, not a call per component: A path with hundreds of components
+    /// came from a file on the volume, and nesting one frame each overflowed the small
+    /// stack UEFI firmware gives an application.
+    fn walk_to_parent<'p>(&self, path: &'p str) -> Result<(Self, &'p str), Error<IO::Error>> {
+        let mut dir = self.clone();
+        let mut rest = path;
+        loop {
+            let (name, rest_opt) = split_path(rest);
+            let Some(next) = rest_opt else {
+                return Ok((dir, name));
+            };
+            dir = dir.find_entry(name, Some(true), None)?.to_dir();
+            rest = next;
+        }
+    }
+
     /// Opens existing subdirectory.
     ///
     /// `path` is a '/' separated directory path relative to self directory.
@@ -231,12 +248,8 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn open_dir(&self, path: &str) -> Result<Self, Error<IO::Error>> {
         trace!("Dir::open_dir {}", path);
-        let (name, rest_opt) = split_path(path);
-        let e = self.find_entry(name, Some(true), None)?;
-        match rest_opt {
-            Some(rest) => e.to_dir().open_dir(rest),
-            None => Ok(e.to_dir()),
-        }
+        let (parent, name) = self.walk_to_parent(path)?;
+        Ok(parent.find_entry(name, Some(true), None)?.to_dir())
     }
 
     /// Opens existing file.
@@ -252,14 +265,8 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn open_file(&self, path: &str) -> Result<File<'a, IO, TP, OCC>, Error<IO::Error>> {
         trace!("Dir::open_file {}", path);
-        // traverse path
-        let (name, rest_opt) = split_path(path);
-        if let Some(rest) = rest_opt {
-            let e = self.find_entry(name, Some(true), None)?;
-            return e.to_dir().open_file(rest);
-        }
-        // convert entry to a file
-        let e = self.find_entry(name, Some(false), None)?;
+        let (parent, name) = self.walk_to_parent(path)?;
+        let e = parent.find_entry(name, Some(false), None)?;
         Ok(e.to_file())
     }
 
@@ -280,22 +287,17 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn create_file(&self, path: &str) -> Result<File<'a, IO, TP, OCC>, Error<IO::Error>> {
         trace!("Dir::create_file {}", path);
-        // traverse path
-        let (name, rest_opt) = split_path(path);
-        if let Some(rest) = rest_opt {
-            return self
-                .find_entry(name, Some(true), None)?
-                .to_dir()
-                .create_file(rest);
-        }
-        // this is final filename in the path
-        let r = self.check_for_existence(name, Some(false))?;
+        let (parent, name) = self.walk_to_parent(path)?;
+        let r = parent.check_for_existence(name, Some(false))?;
         match r {
             // file does not exist - create it
             DirEntryOrShortName::ShortName(short_name) => {
-                let sfn_entry =
-                    self.create_sfn_entry(short_name, FileAttributes::from_bits_truncate(0), None);
-                Ok(self.write_entry(name, sfn_entry)?.to_file())
+                let sfn_entry = parent.create_sfn_entry(
+                    short_name,
+                    FileAttributes::from_bits_truncate(0),
+                    None,
+                );
+                Ok(parent.write_entry(name, sfn_entry)?.to_file())
             }
             // file already exists - return it
             DirEntryOrShortName::DirEntry(e) => Ok(e.to_file()),
@@ -318,38 +320,30 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn create_dir(&self, path: &str) -> Result<Self, Error<IO::Error>> {
         trace!("Dir::create_dir {}", path);
-        // traverse path
-        let (name, rest_opt) = split_path(path);
-        if let Some(rest) = rest_opt {
-            return self
-                .find_entry(name, Some(true), None)?
-                .to_dir()
-                .create_dir(rest);
-        }
-        // this is final filename in the path
-        let r = self.check_for_existence(name, Some(true))?;
+        let (parent, name) = self.walk_to_parent(path)?;
+        let r = parent.check_for_existence(name, Some(true))?;
         match r {
             // directory does not exist - create it
             DirEntryOrShortName::ShortName(short_name) => {
                 // alloc cluster for directory data
-                let cluster = self.fs.alloc_cluster(None, true)?;
+                let cluster = parent.fs.alloc_cluster(None, true)?;
                 // create entry in parent directory
                 let sfn_entry =
-                    self.create_sfn_entry(short_name, FileAttributes::DIRECTORY, Some(cluster));
-                let entry = self.write_entry(name, sfn_entry)?;
+                    parent.create_sfn_entry(short_name, FileAttributes::DIRECTORY, Some(cluster));
+                let entry = parent.write_entry(name, sfn_entry)?;
                 let dir = entry.to_dir();
                 // create special entries "." and ".."
                 let dot_sfn = ShortNameGenerator::generate_dot();
-                let sfn_entry = self.create_sfn_entry(
+                let sfn_entry = parent.create_sfn_entry(
                     dot_sfn,
                     FileAttributes::DIRECTORY,
                     entry.first_cluster(),
                 );
                 dir.write_entry(".", sfn_entry)?;
                 let dotdot_sfn = ShortNameGenerator::generate_dotdot();
-                let dotdot_cluster = self.cluster_named_by_dot_dot();
+                let dotdot_cluster = parent.cluster_named_by_dot_dot();
                 let sfn_entry =
-                    self.create_sfn_entry(dotdot_sfn, FileAttributes::DIRECTORY, dotdot_cluster);
+                    parent.create_sfn_entry(dotdot_sfn, FileAttributes::DIRECTORY, dotdot_cluster);
                 dir.write_entry("..", sfn_entry)?;
                 Ok(dir)
             }
@@ -389,24 +383,19 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
     /// * `Error::Io` will be returned if the underlying storage object returned an I/O error.
     pub fn remove(&self, path: &str) -> Result<(), Error<IO::Error>> {
         trace!("Dir::remove {}", path);
-        // traverse path
-        let (name, rest_opt) = split_path(path);
-        if let Some(rest) = rest_opt {
-            let e = self.find_entry(name, Some(true), None)?;
-            return e.to_dir().remove(rest);
-        }
+        let (parent, name) = self.walk_to_parent(path)?;
         refuse_dot_name(name)?;
         // in case of directory check if it is empty
-        let e = self.find_entry(name, None, None)?;
+        let e = parent.find_entry(name, None, None)?;
         if e.is_dir() && !e.to_dir().is_empty()? {
             return Err(Error::DirectoryIsNotEmpty);
         }
         // The entry goes first: A cut after the chain was freed would leave an entry
         // naming clusters any later write may take. Cut here, the clusters are
         // merely unreachable, which fsck reclaims.
-        self.delete_entries(&e)?;
+        parent.delete_entries(&e)?;
         if let Some(n) = e.first_cluster() {
-            self.fs.free_cluster_chain(n)?;
+            parent.fs.free_cluster_chain(n)?;
         }
         Ok(())
     }
@@ -449,20 +438,9 @@ impl<'a, IO: ReadWriteSeek, TP: TimeProvider, OCC: OemCpConverter> Dir<'a, IO, T
         dst_path: &str,
     ) -> Result<(), Error<IO::Error>> {
         trace!("Dir::rename {} {}", src_path, dst_path);
-        // traverse source path
-        let (src_name, src_rest_opt) = split_path(src_path);
-        if let Some(rest) = src_rest_opt {
-            let e = self.find_entry(src_name, Some(true), None)?;
-            return e.to_dir().rename(rest, dst_dir, dst_path);
-        }
-        // traverse destination path
-        let (dst_name, dst_rest_opt) = split_path(dst_path);
-        if let Some(rest) = dst_rest_opt {
-            let e = dst_dir.find_entry(dst_name, Some(true), None)?;
-            return self.rename(src_path, &e.to_dir(), rest);
-        }
-        // move/rename file
-        self.rename_internal(src_path, dst_dir, dst_path)
+        let (src_parent, src_name) = self.walk_to_parent(src_path)?;
+        let (dst_parent, dst_name) = dst_dir.walk_to_parent(dst_path)?;
+        src_parent.rename_internal(src_name, &dst_parent, dst_name)
     }
 
     fn rename_internal(

@@ -69,3 +69,50 @@ fn a_path_of_a_thousand_components_doesnt_overflow_a_uefi_sized_stack() {
     // failure is the process aborting before this line is reached.
     assert!(rx.recv_timeout(Duration::from_secs(20)).is_ok());
 }
+
+fn on_a_uefi_sized_stack(
+    work: impl FnOnce(&FileSystem<StdIoWrapper<Cursor<Vec<u8>>>>) + Send + 'static,
+) {
+    let image = volume_with_a_directory_that_contains_itself();
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(UEFI_STACK)
+        .spawn(move || {
+            let fs =
+                FileSystem::new(StdIoWrapper::from(Cursor::new(image)), FsOptions::new()).unwrap();
+            work(&fs);
+            let _ = tx.send(());
+        })
+        .unwrap();
+    assert!(rx.recv_timeout(Duration::from_secs(120)).is_ok());
+}
+
+fn looping_path(components: usize, last: &str) -> String {
+    format!("D{}/{last}", "/E".repeat(components))
+}
+
+#[test]
+fn a_path_of_a_hundred_thousand_components_doesnt_overflow_either() {
+    on_a_uefi_sized_stack(|fs| {
+        let path = format!("D{}", "/E".repeat(100_000));
+        assert!(fs.root_dir().open_dir(&path).is_ok());
+    });
+}
+
+#[test]
+fn every_path_taking_call_survives_a_long_path() {
+    on_a_uefi_sized_stack(|fs| {
+        let root = fs.root_dir();
+        let made = looping_path(1000, "NEW.TXT");
+        root.create_file(&made).unwrap();
+        assert!(root.open_file(&made).is_ok());
+        root.create_dir(&looping_path(1000, "SUB")).unwrap();
+        assert!(root.open_dir(&looping_path(1000, "SUB")).is_ok());
+        root.rename(&made, &root, &looping_path(1000, "MOVED.TXT"))
+            .unwrap();
+        assert!(root.open_file(&made).is_err());
+        root.remove(&looping_path(1000, "MOVED.TXT")).unwrap();
+        root.remove(&looping_path(1000, "SUB")).unwrap();
+        assert!(root.open_file(&looping_path(1000, "MOVED.TXT")).is_err());
+    });
+}
