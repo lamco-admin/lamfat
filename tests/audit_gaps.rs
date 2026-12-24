@@ -251,7 +251,7 @@ fn a_short_name_with_oem_bytes_is_decoded_as_code_page_437() {
     image[at..at + 11].copy_from_slice(b"CAF\x82    TXT");
     let names = names_in_root(image.clone(), false).unwrap();
     assert!(names.iter().any(|n| n == "CAF\u{e9}.TXT"), "{names:?}");
-    image[at..at + 11].copy_from_slice(b"\x8e\x99\x9a    BIN");
+    image[at..at + 11].copy_from_slice(b"\x8e\x99\x9a     BIN");
     let names = names_in_root(image, false).unwrap();
     assert!(
         names.iter().any(|n| n == "\u{c4}\u{d6}\u{dc}.BIN"),

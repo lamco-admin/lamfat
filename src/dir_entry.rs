@@ -556,7 +556,7 @@ pub struct DirEntry<'a, IO: ReadWriteSeek, TP, OCC> {
 impl<'a, IO: ReadWriteSeek, TP, OCC: OemCpConverter> DirEntry<'a, IO, TP, OCC> {
     /// Returns short file name.
     ///
-    /// Non-ASCII characters are replaced by the replacement character (U+FFFD).
+    /// Bytes above 0x7F are decoded by the filesystem's `OemCpConverter` (code page 437 by default).
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn short_file_name(&self) -> String {
@@ -768,10 +768,10 @@ mod tests {
         );
         assert_eq!(
             ShortName::new(b"\x99OOK AT M \x99").to_string(&oem_cp_conv),
-            "\u{FFFD}OOK AT.M \u{FFFD}"
+            "\u{D6}OOK AT.M \u{D6}"
         );
         assert!(ShortName::new(b"\x99OOK AT M \x99")
-            .eq_ignore_case("\u{FFFD}OOK AT.M \u{FFFD}", &oem_cp_conv));
+            .eq_ignore_case("\u{D6}OOK AT.M \u{D6}", &oem_cp_conv));
     }
 
     #[test]
@@ -791,10 +791,12 @@ mod tests {
     fn short_name_eq_ignore_case() {
         let oem_cp_conv = LossyOemCpConverter::new();
         let raw_short_name: &[u8; SFN_SIZE] = b"\x99OOK AT M \x99";
-        assert!(ShortName::new(raw_short_name)
-            .eq_ignore_case("\u{FFFD}OOK AT.M \u{FFFD}", &oem_cp_conv));
-        assert!(ShortName::new(raw_short_name)
-            .eq_ignore_case("\u{FFFD}ook AT.m \u{FFFD}", &oem_cp_conv));
+        assert!(
+            ShortName::new(raw_short_name).eq_ignore_case("\u{D6}OOK AT.M \u{D6}", &oem_cp_conv)
+        );
+        assert!(
+            ShortName::new(raw_short_name).eq_ignore_case("\u{F6}ook AT.m \u{D6}", &oem_cp_conv)
+        );
     }
 
     #[test]
@@ -804,6 +806,30 @@ mod tests {
             ShortName::new(&raw_short_name).as_bytes(),
             [0xE5, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, b'.', 0x05, 0x05, 0x05]
         );
+    }
+
+    #[test]
+    fn short_name_05_decodes_as_the_character_at_e5() {
+        let oem_cp_conv = LossyOemCpConverter::new();
+        let raw = *b"\x05BC     TXT";
+        assert_eq!(
+            ShortName::new(&raw).to_string(&oem_cp_conv),
+            "\u{3C3}BC.TXT"
+        );
+    }
+
+    #[test]
+    fn code_page_437_covers_every_high_byte() {
+        let oem_cp_conv = LossyOemCpConverter::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for b in 0x80..=0xFFu8 {
+            let c = oem_cp_conv.decode(b);
+            assert_ne!(c, '\u{FFFD}', "{b:#x}");
+            assert!(seen.insert(c), "{b:#x} repeats {c:?}");
+        }
+        assert_eq!(oem_cp_conv.decode(0x82), '\u{E9}');
+        assert_eq!(oem_cp_conv.decode(0xFF), '\u{A0}');
+        assert_eq!(oem_cp_conv.decode(0x41), 'A');
     }
 
     #[test]
