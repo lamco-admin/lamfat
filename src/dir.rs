@@ -1043,11 +1043,16 @@ impl LongNameBuilder {
     }
 
     fn truncate(&mut self) {
-        // Truncate 0 and 0xFFFF characters from LFN buffer
-        let ucs2_units = &self.buf.ucs2_units;
-        let new_len = ucs2_units
+        // The name ends at the first 0x0000. Whatever follows is padding, 0xFFFF by the
+        // specification but not always in practice, so it must not leak into the name.
+        let ucs2_units = self.buf.as_ucs2_units();
+        let terminated = ucs2_units
             .iter()
-            .rposition(|c| *c != 0xFFFF && *c != 0)
+            .position(|c| *c == 0)
+            .map_or(ucs2_units, |n| &ucs2_units[..n]);
+        let new_len = terminated
+            .iter()
+            .rposition(|c| *c != 0xFFFF)
             .map_or(0, |n| n + 1);
         self.buf.set_len(new_len);
     }
