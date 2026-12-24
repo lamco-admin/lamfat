@@ -62,11 +62,25 @@ fn char_to_uppercase(c: char) -> iter::Once<char> {
     iter::once(c.to_ascii_uppercase())
 }
 
+#[cfg(all(feature = "alloc", feature = "unicode"))]
+fn char_to_lowercase(c: char) -> char::ToLowercase {
+    c.to_lowercase()
+}
+#[cfg(all(feature = "alloc", not(feature = "unicode")))]
+fn char_to_lowercase(c: char) -> iter::Once<char> {
+    iter::once(c.to_ascii_lowercase())
+}
+
 /// Decoded file short name
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ShortName {
     name: [u8; 12],
     len: u8,
+    base_len: u8,
+    // The NT case flags: They lower the decoded characters, not the OEM bytes, so
+    // a 0x90 (E acute in code page 437) shows as its lower case form too.
+    lower_base: bool,
+    lower_ext: bool,
 }
 
 impl ShortName {
@@ -99,6 +113,9 @@ impl ShortName {
         Self {
             name,
             len: total_len as u8,
+            base_len: name_len as u8,
+            lower_base: false,
+            lower_ext: false,
         }
     }
 
@@ -108,12 +125,21 @@ impl ShortName {
 
     #[cfg(feature = "alloc")]
     fn to_string<OCC: OemCpConverter>(&self, oem_cp_converter: &OCC) -> String {
-        // Strip non-ascii characters from short name
-        self.as_bytes()
-            .iter()
-            .copied()
-            .map(|c| oem_cp_converter.decode(c))
-            .collect()
+        let mut out = String::new();
+        for (i, c) in self.as_bytes().iter().copied().enumerate() {
+            let c = oem_cp_converter.decode(c);
+            let lower = if i < usize::from(self.base_len) {
+                self.lower_base
+            } else {
+                self.lower_ext
+            };
+            if lower {
+                out.extend(char_to_lowercase(c));
+            } else {
+                out.push(c);
+            }
+        }
+        out
     }
 
     fn eq_ignore_case<OCC: OemCpConverter>(&self, name: &str, oem_cp_converter: &OCC) -> bool {
@@ -164,14 +190,10 @@ impl DirFileEntryData {
 
     #[cfg(feature = "alloc")]
     fn lowercase_name(&self) -> ShortName {
-        let mut name_copy: [u8; SFN_SIZE] = self.name;
-        if self.lowercase_basename() {
-            name_copy[..8].make_ascii_lowercase();
-        }
-        if self.lowercase_ext() {
-            name_copy[8..].make_ascii_lowercase();
-        }
-        ShortName::new(&name_copy)
+        let mut name = ShortName::new(&self.name);
+        name.lower_base = self.lowercase_basename();
+        name.lower_ext = self.lowercase_ext();
+        name
     }
 
     pub(crate) fn first_cluster(&self, fat_type: FatType) -> Option<u32> {

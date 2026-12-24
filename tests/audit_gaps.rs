@@ -259,6 +259,27 @@ fn a_short_name_with_oem_bytes_is_decoded_as_code_page_437() {
     );
 }
 
+/// The NT case flags lower what the name decodes to, not its bytes: mtools writes
+/// 0x90 (E acute) with the base-name flag for `caf\u{e9}.txt`, and Linux shows the
+/// lower case letter.
+#[test]
+fn nt_case_flags_lower_the_decoded_characters() {
+    let mut image = image_with_file();
+    let l = Layout::of(&image);
+    let at = l.entry(&image, b"A       BIN");
+    image[at..at + 11].copy_from_slice(b"CAF\x90    TXT");
+    for (flags, want) in [
+        (0x00u8, "CAF\u{c9}.TXT"),
+        (0x08, "caf\u{e9}.TXT"),
+        (0x10, "CAF\u{c9}.txt"),
+        (0x18, "caf\u{e9}.txt"),
+    ] {
+        image[at + 12] = flags;
+        let names = names_in_root(image.clone(), false).unwrap();
+        assert!(names.iter().any(|n| n == want), "{flags:#x}: {names:?}");
+    }
+}
+
 /// A volume label of eleven NUL bytes (Atari's mkfs writes it) comes back as
 /// eleven NUL characters, so a caller sees a label that isn't empty.
 #[test]
