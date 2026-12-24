@@ -35,7 +35,15 @@ pub struct File<'a, IO: ReadWriteSeek, TP, OCC> {
 /// This is created by the `extents` method on `File`, and represents
 /// a byte range on the disk that contains a file's data. All values
 /// are in bytes.
+///
+/// Only the crate builds an `Extent`, so a field can be added without breaking callers.
+/// Read the two public fields, or take one from `File::extents`.
+///
+/// ```compile_fail,E0639
+/// let _ = lamfat::Extent { offset: 0, size: 0 };
+/// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Extent {
     pub offset: u64,
     pub size: u32,

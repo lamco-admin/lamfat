@@ -30,6 +30,7 @@ use crate::{
 ///
 /// `FatType` values are based on the size of File Allocation Table entry.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[non_exhaustive]
 pub enum FatType {
     /// 12 bits per FAT entry
     Fat12,
