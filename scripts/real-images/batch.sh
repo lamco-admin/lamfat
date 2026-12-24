@@ -1,6 +1,6 @@
 #!/bin/bash
 # batch.sh MATRIX RESULTS [POSTFILE]: every line is NAME|SIZE|METHOD|TREE|mkfs args
-D=/var/tmp/lamfat-audit; H=$(dirname "$(readlink -f "$0")")
+D=${LAMFAT_WORK:-/var/tmp/lamfat-real-images}; H=$(dirname "$(readlink -f "$0")")
 while IFS='|' read -r name size method tree args; do
   [ -z "$name" ] && continue
   POST=$H/post_unicode.sh

@@ -23,6 +23,10 @@ AGENTS.md
 
 # NOTE: Cargo.lock is intentionally committed (libraries ship it since Cargo 1.84).
 
+# Python bytecode from scripts/real-images
+__pycache__/
+*.pyc
+
 # fuzz harness outputs
 fuzz/target
 fuzz/corpus

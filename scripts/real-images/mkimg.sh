@@ -1,12 +1,12 @@
 #!/bin/bash
 # mkimg.sh NAME SIZE METHOD TREEDIR [mkfs args...]
-# Makes /var/tmp/lamfat-audit/img/NAME.img, formats it with mkfs.fat, fills it from
+# Makes $LAMFAT_WORK/img/NAME.img, formats it with mkfs.fat, fills it from
 # TREEDIR by METHOD (kernel = loop mount read-write and cp; mtools = mcopy), sets
 # attributes on a few names with mattrib, and records fsck.fat -n in NAME.fsck.
 set -eu
 export PATH=$PATH:/usr/sbin:/sbin
 NAME=$1 MB=$2 METHOD=$3 TREE=$4; shift 4
-D=/var/tmp/lamfat-audit; IMG=$D/img/$NAME.img; mkdir -p $D/img
+D=${LAMFAT_WORK:-/var/tmp/lamfat-real-images}; IMG=$D/img/$NAME.img; mkdir -p $D/img
 if [ -z "${PREMADE:-}" ]; then rm -f "$IMG"; truncate -s ${MB} "$IMG"; fi
 if [ -n "${PREMADE:-}" ]; then cp --sparse=always "$PREMADE" "$IMG"; elif ! mkfs.fat "$@" "$IMG" > $D/img/$NAME.mkfs 2>&1; then echo "$NAME: mkfs.fat failed: $(tail -1 $D/img/$NAME.mkfs)"; exit 0; fi
 if [ "$METHOD" = kernel ]; then
@@ -20,7 +20,7 @@ if [ "$METHOD" = kernel ]; then
 else
   export MTOOLS_SKIP_CHECK=1
   (cd "$TREE" && mcopy -i "$IMG" -s -Q -m * ::/ 2>>$D/img/$NAME.mcopy.err || true)
-  (cd "$TREE" && ls -A | rg '^\.' | while read -r f; do mcopy -i "$IMG" -s -Q -m "$f" ::/ 2>>$D/img/$NAME.mcopy.err || true; done)
+  (cd "$TREE" && ls -A | grep '^\.' | while read -r f; do mcopy -i "$IMG" -s -Q -m "$f" ::/ 2>>$D/img/$NAME.mcopy.err || true; done)
 fi
 if mdir -i "$IMG" ::names >/dev/null 2>&1; then
   mattrib -i "$IMG" +h ::names/ABC.txt 2>/dev/null || true

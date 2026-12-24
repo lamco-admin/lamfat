@@ -1,6 +1,6 @@
 #!/bin/bash
 # runcraft.sh BASEIMG TAG NAME...: craft each edit of BASEIMG into img/TAG_NAME.img, then oracle + lamfat
-D=/var/tmp/lamfat-audit; H=$(dirname "$(readlink -f "$0")"); BASE=$1; TAG=$2; shift 2
+D=${LAMFAT_WORK:-/var/tmp/lamfat-real-images}; H=$(dirname "$(readlink -f "$0")"); BASE=$1; TAG=$2; shift 2
 mkdir -p $D/craft
 for n in "$@"; do
   python3 -I "$H/craft.py" "$BASE" $D/craft "$n" || continue

@@ -6,7 +6,7 @@
 set -u
 export PATH=$PATH:/usr/sbin:/sbin
 IMG=$1 OUT=$2 OFF=${3:-0} LIM=${4:-0}
-MNT=/var/tmp/lamfat-audit/mnt.$$
+MNT=${LAMFAT_WORK:-/var/tmp/lamfat-real-images}/mnt.$$
 HERE=$(dirname "$(readlink -f "$0")")
 sudo mkdir -p "$MNT"
 args=(-f --show --read-only -o "$OFF")

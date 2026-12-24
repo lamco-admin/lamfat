@@ -1,5 +1,5 @@
 //! Shared by the audit harness: A cached window over an image file, and the
-//! walk that prints one comparable line per entry. `scripts/audit/ref.py` prints
+//! walk that prints one comparable line per entry. `scripts/real-images/ref.py` prints
 //! the same lines from a Linux read-only mount of the same image.
 //!
 //! Lines: `d PATH ATTR` and `f PATH SIZE SHA256 ATTR [flags]`, tab separated,
