@@ -24,7 +24,7 @@ use crate::{
 
 // FAT implementation based on:
 //   http://wiki.osdev.org/FAT
-//   https://www.win.tue.nl/~aeb/linux/fs/fat/fat-1.html
+//   https://aeb.win.tue.nl/linux/fs/fat/fat-1.html
 
 /// A type of FAT filesystem.
 ///
